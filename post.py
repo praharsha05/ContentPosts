@@ -1,5 +1,18 @@
-"""Daily Instagram content bot for @analyst_shubhi - single-file Streamlit app (Gemini)."""
-import io, json, re, zipfile, datetime as dt
+"""Daily Instagram content bot for @analyst_shubhi - single-file Streamlit app (Gemini).
+
+v2 - reach-focused rewrite
+  * Covers promise a countable outcome ("*40* Python programs for data jobs"); slides deliver worked depth.
+  * Three locked visual templates mapped to content type (no more 12 random themes).
+  * Weekly plan reweighted: 4 pack days, 1 X-vs-Y, 1 AI reel day, 1 roadmap day.
+  * Pack posts are built from structured items, so the cover count always matches the slides,
+    and the same items become a lead-magnet .docx ("Comment PDF").
+  * Reel scripts include big on-screen caption overlays (top/bottom).
+  * Real fonts: drop TTFs into a ./fonts folder (see FONT_FILES). Falls back to DejaVu.
+  * Topic history is saved to a JSON file so topics do not repeat after a restart.
+"""
+import io, json, math, re, zipfile, datetime as dt
+from functools import lru_cache
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import streamlit as st
@@ -111,30 +124,72 @@ From Python & SQL to Spark, Airflow, Kafka, Cloud, dbt, Lakehouse, System Design
 covers the complete Data Engineering journey. Perfect for beginners, career switchers, and professionals
 preparing for Data Engineering roles. 📌 Save this roadmap & check the link in bio 🖇️
 
-GAP TO FIX (important): many of her posts are broad overviews (lists of tools, roadmaps, "top 10 X"). The
-new content must go DEEPER: one concrete problem, worked through on sample data, and what it changes in
-an analyst's actual working day.
+CONTENT STRATEGY (important, this is what drives reach):
+- The COVER stops the scroll. It promises a clear, COUNTABLE outcome tied to a job: "40 Python programs",
+  "Don't sit in a SQL interview without these 9", "Excel vs Power BI". Short, bold, specific.
+- The INSIDE delivers worked depth: real questions, short code that runs, plain-word answers, what to say in
+  an interview. The cover is broad and countable; every slide is concrete.
+- Audience is mostly Indian freshers and career switchers preparing for interviews. Everyday examples:
+  food delivery orders, student marks, shop sales, cricket / IPL scores.
+- Every post is reusable reference material people will SAVE and SEND to a friend.
 
 AVOID: invented statistics, salary numbers, "X% of interviews" claims, tool bashing, get-rich-quick tone.
+Numbers are allowed only when they count what the post actually contains (items, days, slides).
 """
 
-# One theme per weekday so the feed stays varied. Monday = 0.
+# Weekly plan. ctype drives the prompt structure and the default visual template.
+#   pack    -> cover + one slide per item (built from structured items) + closing slide
+#   versus  -> "X vs Y" comparison carousel
+#   ai      -> AI-for-analysts walkthrough
+#   plan    -> roadmap / N-day plan
+# fmt is the default format; the UI can override it.
 WEEKDAY_THEMES = {
-    "Mon - SQL deep-dive": "One everyday SQL task solved step by step on a small table (SELECT, WHERE, GROUP BY, JOIN, COUNT, CASE WHEN, "
-                           "NULLs, removing duplicates).",
-    "Tue - BI & reporting": "Excel / Power BI / Tableau basics: build something stakeholders actually use "
-                            "(pivot table, VLOOKUP/XLOOKUP, a KPI card, a simple chart, basic DAX like SUM and CALCULATE).",
-    "Wed - A day at work": "A realistic everyday request from a manager ('send me last week's sales by city') and how an analyst "
-                           "handles it step by step: clarify, get data, check it, share it.",
-    "Thu - Data engineering & Python": "Beginner-friendly data engineering and Python: what a pipeline is, pandas basics, pip vs uv, Git basics, "
-                                       "one simple problem and its fix.",
-    "Fri - AI for analysts": "Simple ways to use AI (Claude / ChatGPT) for SQL, Excel formulas and cleaning data, with a check step and an "
-                             "honest limitation.",
-    "Sat - Interview prep": "A common fresher interview question with a simple strong answer and the usual mistakes; "
-                            "or a beginner roadmap / cheat sheet with a lead-magnet keyword.",
-    "Sun - Foundations & career": "Basic concepts in plain words (mean vs median, what is a KPI, what does a data analyst do), resume, "
-                              "portfolio project ideas, learning plans.",
+    "Mon - SQL interview pack": dict(
+        ctype="pack", fmt="Carousel",
+        desc="A pack of 6-9 worked SQL problems a fresher gets asked (SELECT/WHERE, GROUP BY, INNER vs LEFT JOIN, "
+             "NULLs, duplicates, CASE WHEN, simple window functions). Each item: the question, a short query on tiny "
+             "sample data, and a plain-word answer.",
+        patterns='"<N> SQL <things> that <outcome>" | "Don\'t sit in a SQL interview without these <N> <things>" | '
+                 '"Your SQL course skipped this"'),
+    "Tue - Excel & Power BI cheat sheet": dict(
+        ctype="pack", fmt="Carousel",
+        desc="A cheat-sheet pack of 6-9 Excel formulas, shortcuts or basic DAX measures analysts use every week. "
+             "Each item: what job it does, the exact formula, a one-line example.",
+        patterns='"<N> Excel formulas that <outcome>" | "<N> DAX measures every Power BI job uses" | '
+                 '"Stop doing <slow thing>. Use these <N>"'),
+    "Wed - Data Analyst vs ...": dict(
+        ctype="versus", fmt="Carousel",
+        desc="Data Analyst vs a related role (Business Analyst, Data Engineer, Data Scientist, BI Developer, "
+             "Financial Analyst, MIS Executive, Product Analyst). Same company, different questions. "
+             "No salary numbers.",
+        patterns='"Data Analyst vs <Role>" | "Data Analyst vs <Role>: *which one* fits you?"'),
+    "Thu - Python & pandas pack": dict(
+        ctype="pack", fmt="Carousel",
+        desc="A pack of 6-9 beginner Python or pandas programs / one-liners analysts really write (load a CSV, "
+             "filter rows, groupby, handle missing values, merge, sort). Each item: the task, 3-4 lines of code, "
+             "and what it prints.",
+        patterns='"<N> pandas lines you\'ll write in every analysis" | "Don\'t face a Python round without these <N> '
+                 'programs" | "<N> Python programs to get into data jobs"'),
+    "Fri - AI for analysts (face reel)": dict(
+        ctype="ai", fmt="Reel",
+        desc="One practical way an analyst uses AI (Claude / ChatGPT) for SQL, Excel formulas or cleaning data, with "
+             "a check step and an honest limitation. Talking-head reel with big caption overlays.",
+        patterns='"How I\'d explain <AI idea> to a 5-year-old" | "Stop <old habit>. Ask AI this instead" | '
+                 '"If I had <time> for <task>..."'),
+    "Sat - Interview Q&A pack": dict(
+        ctype="pack", fmt="Carousel",
+        desc="A pack of 6-9 common fresher interview questions on statistics, analytics basics, Excel or SQL "
+             "concepts, each with a simple strong answer and the usual mistake. Mostly no code.",
+        patterns='"Don\'t sit in a data analyst interview without these <N> answers" | '
+                 '"<N> interview questions that feel easy until you answer them"'),
+    "Sun - Roadmap / N-day plan": dict(
+        ctype="plan", fmt="Carousel",
+        desc="A realistic beginner roadmap or N-day plan (SQL in 30 days, Power BI in 30 days, Python for analysts "
+             "in 21 days, Excel in 21 days). 5-7 phases; each says what to study, what to practice, and the small "
+             "output to finish.",
+        patterns='"<Tool> in <N> days, *job-ready*" | "Analyst to data scientist in <N> days. The exact order"'),
 }
+TEMPLATE_FOR_CTYPE = {"pack": "Interview Pack", "versus": "Explainer", "ai": "Explainer", "plan": "Plan"}
 # ==============================================================================
 
 
@@ -238,166 +293,196 @@ def llm_json(system: str, user: str):
     raise RuntimeError(f"All Gemini models failed. Last error: {last}")
 
 
-def pick_topic(profile, used_topics, theme_name, theme_desc, level="Beginner", build_only=False):
-    system = ("You are a senior content strategist for a data-analytics Instagram creator. You design posts that "
-              "teach ONE concrete thing in depth. Return ONLY valid JSON.")
+# ---------------------------- Prompts ----------------------------
+LEVEL_BLOCK = """DIFFICULTY: __LEVEL__
+- Beginner = absolute beginners and freshers in their first months. Everything must be something a fresher meets in
+  the first 3 months of learning: SELECT/WHERE/GROUP BY, INNER vs LEFT JOIN, COUNT vs COUNT(DISTINCT), NULLs,
+  duplicates, VLOOKUP vs XLOOKUP, pivot tables, choosing a chart, average vs median, what a KPI is, basic DAX
+  (SUM, CALCULATE), loading and filtering a CSV in pandas, common fresher interview questions.
+- Beginner+ = a bit further: CASE WHEN, subqueries, simple window functions (ROW_NUMBER, RANK), pandas groupby,
+  DAX basics, simple dashboards.
+- Intermediate = CTEs, window functions in depth, DAX filter context, query optimisation basics.
+- NEVER choose advanced or niche theory for Beginner or Beginner+: no Simpson's paradox, no p-values or A/B-test
+  statistics, no query internals, no architecture or system design, no machine-learning maths.
+- Use everyday, relatable data (food delivery orders, student marks, shop sales, cricket scores), not finance jargon."""
+
+SLIDE_SCHEMA = ('{"layout": "points"|"code"|"compare", "kicker": str, "title": str, "points": [str], "code": str, '
+                '"notes": [str], "left_label": str, "right_label": str, "before": str, "after": str, "callout": str}')
+
+SLIDE_RULES = """SLIDE FIELD RULES
+- kicker: 2-4 words above the title, e.g. "THE SITUATION", "STEP 1", "DAY-TO-DAY".
+- title: max 8 words, punchy. You may wrap 1-2 words in *asterisks* to highlight them.
+- points (layout points): 3-4 strings, each "Bold lead (2-4 words): one crisp explanation (max 14 words)". No emojis.
+- code (layout code): real code, formula, prompt or small data table. Max 12 lines, each max 38 characters, real line breaks.
+- notes (layout code): 2-3 annotations, each max 9 words ("KEYWORD: what it does / why").
+- compare layout: left_label and right_label (max 18 characters, ALL CAPS; default BEFORE / AFTER), then before and after
+  (= left text and right text), each max 28 words, specific to a work task.
+- callout: the one-line takeaway, max 12 words (every slide should have one).
+- Do NOT return a cover slide or a closing slide. The app adds both."""
+
+STRUCT = {
+    "pack": """STRUCTURE (Carousel pack). The app builds the slides from "items": cover + one slide per item + a closing slide.
+Do NOT return "slides".
+- "item_label": one word: QUESTION, PROBLEM, FORMULA, PROGRAM or MEASURE.
+- "items": exactly item_count entries (from the topic plan), easiest first, each a DIFFERENT idea.
+  The number on the cover MUST equal the number of items.
+  Each item: {"q": str, "code": str, "answer": [str, str], "tip": str}
+    q: the interview question or task, max 14 words, plain words.
+    code: a short snippet, formula or tiny sample table. Max 4 lines, each max 34 characters, real line breaks.
+          "" if code adds nothing. It must run as written on tiny sample data.
+    answer: 2 or 3 strings, each "Bold lead (2-4 words): one crisp explanation (max 14 words)".
+    tip: the one-line takeaway or common mistake, max 12 words.
+- A fresher must be able to read an item in about 10 seconds. No paragraphs.""",
+    "versus": """STRUCTURE (Carousel, "X vs Y" comparison). Return "slides": exactly 6 slides in this order:
+ 1 points, kicker THE SHORT ANSWER: one line per role on what each is paid to figure out, plus when to pick which.
+ 2 compare, kicker DAY-TO-DAY: left_label and right_label = the two role names; a typical day for each.
+ 3 compare, kicker TOOLS: the tools each role uses most.
+ 4 compare, kicker A TYPICAL REQUEST: the same manager request handled by each role.
+ 5 points, kicker WHO FITS WHAT: 3 points on which kind of person suits which role.
+ 6 points, kicker INTERVIEW ANGLE: how interviewers tell them apart and what a fresher should say.
+No salary or demand numbers.""",
+    "ai": """STRUCTURE (Carousel, AI for analysts). Return "slides": exactly 6 slides in this order:
+ 1 points, kicker THE SITUATION: the analyst task and where people waste time.
+ 2 code, kicker THE PROMPT: code = the exact prompt to paste (max 12 lines), notes explain why it works.
+ 3 code, kicker THE OUTPUT: code = a realistic sample output on tiny sample data, notes explain how to read it.
+ 4 points, kicker CHECK IT: 3 ways to verify the AI answer before you trust it.
+ 5 compare, kicker WEAK vs STRONG PROMPT: left_label WEAK PROMPT, right_label STRONG PROMPT.
+ 6 points, kicker HONEST LIMITS: what AI gets wrong here.""",
+    "plan": """STRUCTURE (Carousel, N-day plan). Return "slides": one slide per phase (item_count phases, 5 to 7), layout points.
+- kicker = the time window, e.g. "DAYS 1-7" or "WEEK 1". The windows must add up to the total days on the cover.
+- title = the goal of the phase, max 8 words.
+- points = exactly 3 strings: "Learn: ...", "Practice: ...", "Finish: ..." (the small output to complete).
+- callout = the mini deliverable, max 12 words.
+- The plan must be realistic for 1-2 hours a day. No job or salary guarantees.""",
+    "reel": """STRUCTURE (talking-head Reel, 30-45 seconds). Return "reel_script": 6-8 beats.
+Each beat: {"time": "0-3s", "visual": str, "voiceover": str, "overlay_top": str, "overlay_bottom": str}
+- voiceover: the full spoken line, simple words.
+- overlay_top / overlay_bottom: the BIG caption shown on screen, max 5 words each ("" if none). Beat 1 is the hook.
+- Hook styles that work: "If I had <time> for <task>...", "When the JD says <skill>...", "Stop doing X.", "Everyone talks about X. No one tells you Y."
+- Last beat: save/share line plus the lead-magnet keyword if there is one.
+Return "slides": [].""",
+}
+
+CONTENT_FIELDS = {
+    "pack": '"item_label": str,\n "items": [{"q": str, "code": str, "answer": [str], "tip": str}],',
+    "reel": '"reel_script": [{"time": str, "visual": str, "voiceover": str, "overlay_top": str, "overlay_bottom": str}],',
+}
+
+
+def count_rule(theme, fmt):
+    if fmt == "Reel":
+        return "0"
+    return {"pack": "an integer from 6 to 9: how many items the post delivers (the cover will promise exactly this number)",
+            "plan": "an integer from 5 to 7: the number of phases", }.get(theme["ctype"], "0")
+
+
+def build_topic_prompt(profile, used, theme_name, theme, level, fmt):
     user = """
 CREATOR PROFILE:
 __PROFILE__
 
 Today: __TODAY__.
-Today's content theme: __THEME__ -> __THEME_DESC__
+Today's theme: __THEME__ -> __DESC__
+Format (fixed): __FORMAT__
 Topics already used (do NOT repeat or closely resemble): __USED__
 
-Pick ONE topic for today's post that fits today's theme.
+Pick ONE topic for today's post that fits the theme.
 
-DIFFICULTY: __LEVEL__
-- Beginner = absolute beginners and freshers in their first months. The topic must be something a fresher meets in
-  the first 3 months of learning, e.g. SELECT/WHERE/GROUP BY, INNER vs LEFT JOIN, COUNT vs COUNT(DISTINCT), handling
-  NULLs, removing duplicates, VLOOKUP vs XLOOKUP, pivot tables, picking the right chart, average vs median, what a KPI
-  is, cleaning a messy Excel sheet, basic DAX (SUM, CALCULATE), a fresher resume, a first portfolio project,
-  common fresher interview questions.
-- Beginner+ = a bit further: CASE WHEN, subqueries, simple window functions (ROW_NUMBER, RANK), pandas groupby, DAX
-  basics, simple dashboards.
-- Intermediate = CTEs, window functions in depth, DAX filter context, query optimisation basics.
-- NEVER choose advanced or niche theory for Beginner or Beginner+: no Simpson's paradox, no skewed-distribution
-  or standard-deviation outlier debates, no p-values or A/B-test statistics, no query internals, no architecture or
-  system design, no machine learning maths.
-- Use everyday, relatable situations (food delivery orders, student marks, shop sales, cricket scores, salaries in a
-  small company), not finance or research jargon.
-- ONE idea per post.
+__LEVEL_BLOCK__
 
-DEPTH RULES (very important):
-- The topic must be a SPECIFIC problem an analyst/engineer hits at work, phrased like a real task, e.g.
-  "Find customers who bought in January but not February" or "Why your DAX total doesn't match the table",
-  NOT a broad overview like "SQL patterns" or "Top 10 tools".
-- It must be teachable in depth in one post: a worked example on small sample data, plus what changes in the
-  analyst's daily work once they know it.
-- Prefer formats that allow depth: Carousel (default), or Reel for demos/bug-hunts.
+TOPIC RULES
+- Pick a topic people want to SAVE and send to a friend: an interview-ready, job-linked promise, not a vague overview.
+- Cover title patterns available (the writer will use one): __PATTERNS__
+- ONE theme per post, but the cover may promise a countable set (a pack, a comparison, an N-day plan).
 
 JSON schema:
-{"topic": str, "pillar": str, "format": "Reel"|"Carousel"|"Single image",
- "work_scenario": str,   // one sentence: the stakeholder request / work situation that triggers this
- "angle": str, "why_today": str, "target_pain_point": str}
+{"topic": str, "pillar": str, "format": "__FORMAT__", "angle": str, "why_today": str,
+ "target_pain_point": str, "item_count": int}
+item_count: __COUNT__
 """
-    user = (user.replace("__PROFILE__", profile).replace("__TODAY__", f"{now_ist():%A, %d %B %Y}")
-            .replace("__LEVEL__", level).replace("__THEME__", theme_name).replace("__THEME_DESC__", theme_desc)
-            .replace("__USED__", json.dumps(used_topics[-40:])))
-    if build_only:
-        return system, user
-    return llm_json(system, user)
+    return user.replace("__PROFILE__", profile).replace("__TODAY__", f"{now_ist():%A, %d %B %Y}") \
+        .replace("__THEME__", theme_name).replace("__DESC__", theme["desc"]).replace("__FORMAT__", fmt) \
+        .replace("__USED__", json.dumps(used[-40:])).replace("__LEVEL_BLOCK__", LEVEL_BLOCK) \
+        .replace("__LEVEL__", level).replace("__PATTERNS__", theme["patterns"]).replace("__COUNT__", count_rule(theme, fmt))
 
 
-def generate_content(profile, topic, level="Beginner", build_only=False):
-    system = ("You write detailed, accurate Instagram educational content for a working data analyst, matching her voice "
-              "from the sample captions. You are precise: all code must run as written on the sample data you provide. "
-              "You never invent statistics. Return ONLY valid JSON.")
+def build_content_prompt(profile, theme, level, fmt):
+    key = "reel" if fmt == "Reel" else theme["ctype"]
+    fields = CONTENT_FIELDS.get(key, '"slides": [' + SLIDE_SCHEMA + '],')
+    struct = STRUCT[key] + ("\n\n" + SLIDE_RULES if key in ("versus", "ai", "plan") else "")
     user = """
 CREATOR PROFILE:
 __PROFILE__
 
-TOPIC PLAN:
-__TOPIC__
+TOPIC PLAN: the topic you chose in PART 1 (use its item_count where it applies).
+FORMAT: __FORMAT__    CONTENT TYPE: __CTYPE__
 
-Create a DETAILED content pack. This must NOT be a generic overview. Teach this one problem in depth.
+Create the content pack. STRATEGY: the COVER promises a clear, countable outcome (that is what stops the scroll).
+The INSIDE delivers worked, accurate depth a fresher can use tonight.
 
 LANGUAGE AND LEVEL: __LEVEL__ audience.
-- Write for a complete beginner: short, simple words and short sentences. Explain every technical term in plain
-  words the first time it appears (e.g. "NULL (a missing value)").
-- Use relatable sample data (food orders, student marks, shop sales). Keep tables to 3-5 rows and 3 columns.
-- Do not mention advanced concepts. If something is advanced, leave it out instead of explaining it.
+- Short, simple words and short sentences. Explain every technical term in plain words the first time
+  ("NULL (a missing value)").
+- Relatable sample data (food orders, student marks, shop sales, cricket scores). Tables: 3-5 rows, 3 columns.
+- Leave advanced ideas out instead of explaining them.
+- All code, formulas and outputs must be correct and run as written. State the SQL dialect when it matters.
+- NO invented statistics, interview percentages, salaries or company claims. The only numbers allowed are counts of what
+  the post actually contains (items, days, slides) or values from the sample data shown.
 
-REQUIREMENTS
-1. Work scenario: start from the real work situation (who asks what, why it matters, what data is involved).
-2. Sample data: give a tiny table (3-6 rows) as plain text so the example is concrete, and the expected output
-   that the solution produces on exactly that data. For non-code topics (career/AI), use a concrete worked
-   example instead (a real prompt + output, a mock resume line, etc.).
-3. Solution: step by step, each step says WHAT it does and WHY. State the SQL dialect when it matters.
-4. Impact on daily work: be specific about the task, e.g. "the weekly retention report no longer needs a manual
-   Excel VLOOKUP merge" or "you catch double-counted orders before the CFO does". Say which step disappears,
-   which risk is avoided, who benefits. Generic claims like "saves time" or "boosts productivity" are NOT allowed.
-5. Gotchas: 3 real mistakes/edge cases (NULLs, ties, duplicates, wrong join type, timezones, ...) with how to avoid them.
-6. Interview angle: how this appears as an interview question and the follow-up to expect.
-7. NO invented statistics, percentages of interviews, salaries or company claims. Numbers are allowed only if they
-   come from the sample data shown, or are clearly labelled "for example".
-8. Voice: match her captions. Hook first, "Swipe for ..." line, 📌 save/share line, ends with a question
-   ("Which ... ? Tell me below 👇"). Add a lead magnet keyword only when natural (guide, PDF, cheat sheet).
+COVER RULES (the cover is its own slide: huge text, almost no detail)
+- cover.title: max 7 words. It states the promise using ONE of these patterns: __PATTERNS__
+- Wrap 1-2 key words in *asterisks*; the app colours them. Example: "Don't face a *SQL round* without these 9".
+- Any number in the title MUST equal the number of items / phases / days you actually deliver.
+- cover.subtitle: max 12 words saying exactly what is inside. cover.badge: "" unless it is an N-day plan (then just the
+  number of days, e.g. "30").
+- ALL CAPS and numbers are fine on covers.
 
-JSON schema:
-{
- "hooks": [3 alternative first lines],
- "work_scenario": str,                 // 3-4 sentences, concrete
- "sample_data": str,                   // plain-text table or worked input, "" if not applicable
- "expected_output": str,               // what the solution returns on that data, "" if not applicable
- "before_after": {"before": str, "after": str, "impact": str},   // daily-work impact, each 1-3 specific sentences
- "gotchas": [3 strings, each: mistake -> how to avoid],
- "interview_angle": str,
- "reel_script": [{"time": "0-3s", "visual": str, "voiceover": str}],   // full spoken lines, 30-45s total; [] if not a Reel
- "carousel_slides": [{"slide": int,
-     "layout": "cover"|"points"|"code"|"compare",
-     "kicker": str,        // 2-4 word label above the title, e.g. "THE SITUATION", "STEP 1"
-     "title": str,         // max 8 words, punchy
-     "subtitle": str,      // cover only: the stakeholder ask in one line
-     "points": [str],      // 3-4 items, each "Bold lead (2-4 words): one crisp explanation (max 14 words)"
-     "code": str,          // code layout only: the code or data table, real line breaks
-     "notes": [str],       // code layout only: 2-3 annotations, each max 9 words, one line: "KEYWORD: what it does / why"
-     "before": str, "after": str,   // compare layout only, each max 28 words, specific to a work task
-     "callout": str}],     // the one-line key takeaway, max 12 words
- "code_or_example": str,               // the full final solution, runnable
- "post_title": str,                    // catchy Instagram post title, max 9 words (see TITLE RULES)
- "alt_titles": [2 alternative titles],
- "caption": str,                       // CRISP, in her voice (see CAPTION RULES), hashtags NOT included
- "cta": str,
- "lead_magnet_keyword": str,           // e.g. "SQL" or "" if none
- "hashtags": [4-6 strings starting with #],
- "story_ideas": [3 short ideas],
- "best_time_to_post": str,
- "cover_text": str                     // 4-6 words
-}
-
-TITLE RULES
-- Max 9 words. Names the exact task or mistake and promises a clear benefit or a curiosity gap.
-- Simple words a beginner understands. No jargon, no ALL CAPS, no fake claims, no numbers you cannot back up.
-- Good: "Why Your NOT IN Query Returns Nothing", "VLOOKUP vs XLOOKUP: Which One to Use", "Stop Using Average. Use Median."
+TITLE RULES (post_title, the Instagram title)
+- Max 9 words, names the exact outcome, simple words. Good: "9 SQL Joins Questions Freshers Get Asked",
+  "Why Your NOT IN Query Returns Nothing", "VLOOKUP vs XLOOKUP: Which One to Use".
 
 CAPTION RULES (crisp, max 70 words, hashtags excluded)
 - Line 1: the hook, max 12 words, with one emoji.
-- Then 2-3 very short lines saying exactly what the swipe/reel gives ("Swipe for: ...").
+- Then 2-3 very short lines saying exactly what the swipe or reel gives ("Swipe for: ...").
 - Then one line "📌 Save this and share it with a friend who is learning data." (vary the wording).
-- Last line: one question to the audience ending with "Tell me below 👇" (or a comment keyword if there is a lead magnet).
+- Last line: one question ending with "Tell me below 👇", or a comment keyword when there is a lead magnet.
 - Short lines (max 60 characters each), blank line between blocks, 3-5 emojis total. No paragraphs.
+- LEAD MAGNET: for a pack or a plan, ALWAYS set lead_magnet_keyword (e.g. "SQL", "PDF") and end the caption with
+  'Comment "<KEYWORD>" to get the full PDF.' Otherwise use "" unless natural.
 
-CAROUSEL RULES
-- The slides must carry the SAME specifics as the explanation you give elsewhere. Nothing important may live only
-  in the caption: the slide is the crisp version of the explanation.
-- CRISP: no paragraphs. Points are "Bold lead: short explanation". No emojis. Every slide has a callout.
-- Code and data go in "code"; every code slide has 2-3 "notes" (max 9 words each) saying what a part does and why.
-- If format is Carousel, use 9-10 slides in this order:
- 1 layout cover: kicker = pillar, title = the work problem as a hook, subtitle = the stakeholder ask in one line,
-   points = 3 things the viewer will get, each max 8 words ("Spot the trap: why NULL empties NOT IN"), callout = what to swipe for.
- 2 layout points, kicker THE SITUATION: who asks what, what data is involved, where it gets tricky (3 points).
- 3 layout code, kicker SAMPLE DATA: the table; notes explain the columns and the tricky rows.
- 4 layout points, kicker COMMON MISTAKE: the wrong approach and exactly why it fails (3 points).
- 5 layout code, kicker STEP 1: first part of the solution with notes.
- 6 layout code, kicker STEP 2: second part of the solution with notes (one clause per line, max ~34 chars per line).
- 7 layout code, kicker RESULT: the output on the sample data, notes explain how to read it.
- 8 layout compare, kicker IMPACT: before vs after for a specific daily task; callout = the concrete impact.
- 9 layout points, kicker GOTCHAS: 3 mistakes, each "Mistake: how to avoid it".
- 10 layout points, kicker INTERVIEW ANGLE: how it is asked, the follow-up, 2-3 recap points; callout = the CTA question.
-- If the format is not Carousel, carousel_slides is []. Fill reel_script only if format is Reel; otherwise [].
+__STRUCT__
+
+JSON schema (return exactly these keys):
+{
+ "hooks": [3 alternative first lines],
+ "work_scenario": str,                 // 2-3 concrete sentences: who asks what, why it matters
+ "cover": {"title": str, "subtitle": str, "badge": str},
+ __FIELDS__
+ "gotchas": [3 strings, each: mistake -> how to avoid],
+ "interview_angle": str,               // how this shows up in an interview + the follow-up to expect
+ "post_title": str,
+ "alt_titles": [2 alternative titles],
+ "caption": str,
+ "cta": str,
+ "lead_magnet_keyword": str,
+ "hashtags": [4-6 strings starting with #],
+ "story_ideas": [3 short ideas],
+ "best_time_to_post": str
+}
 """
-    user = user.replace("__PROFILE__", profile).replace("__TOPIC__", json.dumps(topic, indent=2)).replace("__LEVEL__", level)
-    if build_only:
-        return system, user
-    return llm_json(system, user)
+    return user.replace("__PROFILE__", profile).replace("__FORMAT__", fmt).replace("__CTYPE__", theme["ctype"]) \
+        .replace("__LEVEL__", level).replace("__PATTERNS__", theme["patterns"]) \
+        .replace("__STRUCT__", struct).replace("__FIELDS__", fields)
 
 
-def generate_pack(profile, used_topics, theme_name, theme_desc, level):
+def generate_pack(profile, used_topics, theme_name, theme, level):
     """ONE Gemini request that returns both the topic and the full content pack."""
-    s1, u1 = pick_topic(profile, used_topics, theme_name, theme_desc, level, build_only=True)
-    s2, u2 = generate_content(profile, "the topic you chose in PART 1", level, build_only=True)
+    fmt = theme["fmt"]
+    u1 = build_topic_prompt(profile, used_topics, theme_name, theme, level, fmt)
+    u2 = build_content_prompt(profile, theme, level, fmt)
     system = ("You are a senior content strategist and writer for a data-analytics Instagram creator. "
-              "Return ONLY valid JSON.")
+              "Your covers stop the scroll; your insides are accurate, worked and beginner-friendly. "
+              "You never invent statistics. Return ONLY valid JSON.")
     user = ("Do TWO PARTS in a single response.\n\n=== PART 1: PICK THE TOPIC ===\n" + u1 +
             "\n\n=== PART 2: WRITE THE CONTENT PACK for the topic you chose in PART 1 ===\n" + u2 +
             "\n\n=== OUTPUT FORMAT (overrides the individual output instructions above) ===\n"
@@ -409,187 +494,209 @@ def generate_pack(profile, used_topics, theme_name, theme_desc, level):
     return data["topic"], data["content"]
 
 
+# ===== SLIDE LOGIC START (pure functions: slide building + PNG/PDF rendering) =====
+W, H, M = 1080, 1350, 90
+HANDLE = "@analyst_shubhi"
+
+
+def plain(s) -> str:
+    """Strip *highlight* markers."""
+    return str(s or "").replace("*", "")
+
+
 def normalize_slide(sl, i=1):
-    """Accept both the new schema and the old (type/body) one."""
+    """Accept the new schema and the old (type/body) one."""
     sl = dict(sl or {})
     layout = sl.get("layout")
     if not layout:
         layout = "code" if sl.get("type") == "code" else ("cover" if i == 1 else "points")
     if layout == "cards":
         layout = "points"
+    if layout not in ("cover", "points", "code", "compare", "qa"):
+        layout = "points"
     points = [str(p) for p in (sl.get("points") or []) if str(p).strip()]
     code = sl.get("code") or (sl.get("body") if layout == "code" else "") or ""
     if not points and layout in ("points", "cover") and sl.get("body"):
         points = [str(sl["body"])]
-    return dict(layout=layout, kicker=sl.get("kicker", ""), title=str(sl.get("title", "")),
-                subtitle=sl.get("subtitle") or (sl.get("body", "") if layout == "cover" and sl.get("points") else ""),
-                points=points, code=str(code), notes=[str(n) for n in (sl.get("notes") or [])],
-                before=sl.get("before", ""), after=sl.get("after", ""), callout=sl.get("callout", ""),
+    return dict(layout=layout, kicker=str(sl.get("kicker", "") or ""), title=str(sl.get("title", "") or ""),
+                subtitle=str(sl.get("subtitle", "") or ""), points=points, code=str(code),
+                notes=[str(n) for n in (sl.get("notes") or [])],
+                before=str(sl.get("before", "") or ""), after=str(sl.get("after", "") or ""),
+                left_label=str(sl.get("left_label") or "BEFORE"), right_label=str(sl.get("right_label") or "AFTER"),
+                callout=str(sl.get("callout", "") or ""), badge=str(sl.get("badge", "") or ""),
                 slide=sl.get("slide", i))
 
 
-# ---------------------------- Word doc ----------------------------
-def build_docx(topic, c) -> bytes:
-    d = Document()
-    d.styles["Normal"].font.size = Pt(11)
-    d.add_heading(f"Content Plan - {now_ist():%d %b %Y}", 0)
-
-    d.add_heading("Post title", 1)
-    d.add_paragraph(c.get("post_title") or topic.get("topic", "")).runs[0].bold = True
-    d.add_heading("Topic", 1)
-    d.add_paragraph(topic.get("topic", "")).runs[0].bold = True
-    for k in ("pillar", "format", "angle", "why_today", "target_pain_point"):
-        p = d.add_paragraph()
-        p.add_run(k.replace("_", " ").title() + ": ").bold = True
-        p.add_run(str(topic.get(k, "")))
-
-    d.add_heading("Work scenario", 1)
-    d.add_paragraph(c.get("work_scenario") or topic.get("work_scenario", ""))
-
-    d.add_heading("Hook options", 1)
-    for h in c.get("hooks", []):
-        d.add_paragraph(str(h), style="List Number")
-
-    if c.get("sample_data") or c.get("expected_output"):
-        d.add_heading("Sample data & expected output", 1)
-        for label, key in (("Sample data", "sample_data"), ("Expected output", "expected_output")):
-            if c.get(key):
-                d.add_paragraph().add_run(label).bold = True
-                for r in d.add_paragraph(c[key]).runs:
-                    r.font.name = "Consolas"
-
-    ba = c.get("before_after") or {}
-    if ba:
-        d.add_heading("Impact on daily work", 1)
-        for label, key in (("Before", "before"), ("After", "after"), ("Impact", "impact")):
-            p = d.add_paragraph(); p.add_run(label + ": ").bold = True; p.add_run(str(ba.get(key, "")))
-
-    if c.get("reel_script"):
-        d.add_heading("Reel script", 1)
-        t = d.add_table(rows=1, cols=3)
-        t.style = "Light Grid Accent 1"
-        for i, h in enumerate(("Time", "Visual", "Voiceover")):
-            t.rows[0].cells[i].text = h
-        for r in c["reel_script"]:
-            cells = t.add_row().cells
-            cells[0].text = str(r.get("time", ""))
-            cells[1].text = str(r.get("visual", ""))
-            cells[2].text = str(r.get("voiceover", ""))
-    if c.get("carousel_slides"):
-        d.add_heading("Carousel slides", 1)
-        for i, raw in enumerate(c["carousel_slides"], 1):
-            sl = normalize_slide(raw, i)
-            head = f"Slide {i}: {sl['title']}" + (f"  [{sl['kicker']}]" if sl["kicker"] else "")
-            d.add_paragraph().add_run(head).bold = True
-            if sl["subtitle"]:
-                d.add_paragraph(sl["subtitle"])
-            for p_ in sl["points"]:
-                d.add_paragraph(p_, style="List Bullet")
-            if sl["code"]:
-                for r in d.add_paragraph(sl["code"]).runs:
-                    r.font.name = "Consolas"
-            for n_ in sl["notes"]:
-                d.add_paragraph(n_, style="List Bullet")
-            if sl["before"] or sl["after"]:
-                d.add_paragraph(f"Before: {sl['before']}")
-                d.add_paragraph(f"After: {sl['after']}")
-            if sl["callout"]:
-                p_ = d.add_paragraph(); p_.add_run("Takeaway: ").bold = True; p_.add_run(sl["callout"])
-    if c.get("code_or_example"):
-        d.add_heading("Code / worked example", 1)
-        for r in d.add_paragraph(c["code_or_example"]).runs:
-            r.font.name = "Consolas"
-
-    d.add_heading("Caption", 1)
-    d.add_paragraph(c.get("caption", ""))
-    p = d.add_paragraph(); p.add_run("CTA: ").bold = True; p.add_run(str(c.get("cta", "")))
-    d.add_paragraph(" ".join(c.get("hashtags", [])))
-    if c.get("lead_magnet_keyword"):
-        p = d.add_paragraph(); p.add_run("Lead magnet keyword: ").bold = True; p.add_run(c["lead_magnet_keyword"])
-    if c.get("gotchas"):
-        d.add_heading("Gotchas", 1)
-        for g in c["gotchas"]:
-            d.add_paragraph(str(g), style="List Bullet")
-    if c.get("interview_angle"):
-        d.add_heading("Interview angle", 1)
-        d.add_paragraph(c["interview_angle"])
-    d.add_heading("Verify before posting", 1)
-    for chk in ("Run the code on the sample data and confirm the output matches.",
-                "Remove any number you cannot source.",
-                "Check the SQL dialect (PostgreSQL / MySQL / SQL Server) matches what you say."):
-        d.add_paragraph(chk, style="List Bullet")
-    d.add_heading("Story ideas", 1)
-    for s in c.get("story_ideas", []):
-        d.add_paragraph(str(s), style="List Bullet")
-    p = d.add_paragraph(); p.add_run("Cover text: ").bold = True; p.add_run(str(c.get("cover_text", "")))
-    p = d.add_paragraph(); p.add_run("Best time to post: ").bold = True; p.add_run(str(c.get("best_time_to_post", "")))
-
-    buf = io.BytesIO()
-    d.save(buf)
-    return buf.getvalue()
+def build_pack_slides(c):
+    items = [it for it in (c.get("items") or []) if isinstance(it, dict) and it.get("q")]
+    label = re.sub(r"[^A-Za-z ]", "", str(c.get("item_label") or "QUESTION")).upper().strip() or "QUESTION"
+    n = len(items)
+    out = []
+    for i, it in enumerate(items, 1):
+        ans = it.get("answer") or []
+        if isinstance(ans, str):
+            ans = [ans]
+        out.append(normalize_slide(dict(layout="qa", kicker=f"{label} {i} OF {n}", title=it.get("q", ""),
+                                        code=it.get("code", ""), points=ans, callout=it.get("tip", "")), i + 1))
+    return out
 
 
-# ---------------------------- PNG rendering ----------------------------
-W, H, M = 1080, 1350, 90
-HANDLE = "@analyst_shubhi"
-THEMES = {
-    "Midnight": dict(bg=((15, 23, 42), (30, 41, 59)), text=(241, 245, 249), muted=(148, 163, 184),
-                     accent=(56, 189, 248), code_bg=(2, 6, 23), code_text=(226, 232, 240),
-                     kw=(244, 114, 182), st=(134, 239, 172), num=(251, 191, 36), cm=(100, 116, 139)),
-    "Clean Light": dict(bg=((250, 250, 247), (240, 240, 235)), text=(17, 24, 39), muted=(107, 114, 128),
-                        accent=(79, 70, 229), code_bg=(17, 24, 39), code_text=(229, 231, 235),
-                        kw=(167, 139, 250), st=(110, 231, 183), num=(252, 211, 77), cm=(107, 114, 128)),
-    "Sunset": dict(bg=((124, 58, 237), (236, 72, 153)), text=(255, 255, 255), muted=(237, 233, 254),
-                   accent=(253, 224, 71), code_bg=(49, 18, 77), code_text=(245, 243, 255),
-                   kw=(249, 168, 212), st=(167, 243, 208), num=(253, 224, 71), cm=(196, 181, 253)),
-    "Forest": dict(bg=((6, 78, 59), (4, 47, 46)), text=(236, 253, 245), muted=(167, 243, 208),
-                   accent=(110, 231, 183), code_bg=(2, 24, 22), code_text=(209, 250, 229),
-                   kw=(253, 164, 175), st=(125, 211, 252), num=(253, 224, 71), cm=(94, 150, 130)),
-    "Ocean": dict(bg=((3, 105, 161), (12, 74, 110)), text=(240, 249, 255), muted=(186, 230, 253),
-                  accent=(251, 191, 36), code_bg=(8, 47, 73), code_text=(224, 242, 254),
-                  kw=(253, 164, 175), st=(167, 243, 208), num=(253, 224, 71), cm=(125, 160, 190)),
-    "Charcoal": dict(bg=((24, 24, 27), (39, 39, 42)), text=(250, 250, 250), muted=(161, 161, 170),
-                     accent=(250, 204, 21), code_bg=(9, 9, 11), code_text=(228, 228, 231),
-                     kw=(251, 146, 60), st=(74, 222, 128), num=(96, 165, 250), cm=(113, 113, 122)),
-    "Neon Cyber": dict(bg=((9, 9, 30), (46, 16, 101)), text=(245, 243, 255), muted=(167, 139, 250),
-                       accent=(0, 245, 212), code_bg=(3, 3, 20), code_text=(224, 231, 255),
-                       kw=(255, 61, 190), st=(0, 245, 212), num=(254, 240, 138), cm=(110, 110, 180)),
-    "Coral Peach": dict(bg=((251, 113, 133), (251, 146, 60)), text=(255, 255, 255), muted=(255, 241, 242),
-                        accent=(254, 249, 195), code_bg=(88, 28, 35), code_text=(255, 241, 242),
-                        kw=(253, 224, 71), st=(167, 243, 208), num=(253, 186, 116), cm=(253, 164, 175)),
-    "Cream Paper": dict(bg=((254, 252, 232), (254, 243, 199)), text=(41, 37, 36), muted=(120, 113, 108),
-                        accent=(217, 119, 6), code_bg=(41, 37, 36), code_text=(245, 245, 244),
-                        kw=(251, 146, 60), st=(134, 239, 172), num=(253, 224, 71), cm=(140, 133, 128)),
-    "Rose Blush": dict(bg=((255, 241, 242), (254, 226, 226)), text=(76, 5, 25), muted=(159, 110, 125),
-                       accent=(225, 29, 72), code_bg=(76, 5, 25), code_text=(255, 228, 230),
-                       kw=(253, 164, 175), st=(167, 243, 208), num=(253, 224, 71), cm=(190, 140, 155)),
-    "Lavender": dict(bg=((237, 233, 254), (221, 214, 254)), text=(46, 16, 101), muted=(109, 92, 160),
-                     accent=(124, 58, 237), code_bg=(46, 16, 101), code_text=(245, 243, 255),
-                     kw=(249, 168, 212), st=(167, 243, 208), num=(253, 224, 71), cm=(167, 139, 250)),
-    "Mono B&W": dict(bg=((255, 255, 255), (245, 245, 245)), text=(0, 0, 0), muted=(115, 115, 115),
-                     accent=(0, 0, 0), code_bg=(0, 0, 0), code_text=(255, 255, 255),
-                     kw=(250, 204, 21), st=(134, 239, 172), num=(147, 197, 253), cm=(115, 115, 115)),
+def closing_slide(c):
+    kw = str(c.get("lead_magnet_keyword") or "").strip()
+    call = f'Comment "{kw}" to get the full PDF' if kw else (plain(c.get("cta")) or "Which one was new to you? Tell me below")
+    return normalize_slide(dict(
+        layout="points", kicker="WHAT NEXT", title="Save it. Share it. *Practice* it.",
+        points=["Save this: Come back to it before your interview",
+                "Share it: Send it to a friend who is learning data",
+                f"Follow: {HANDLE} posts new data content every day"],
+        callout=call), 99)
+
+
+def split_long_code(slides, per_line=46):
+    """Code that cannot fit at a readable size is split over several slides instead of shrinking."""
+    out = []
+    for sl in slides:
+        if sl["layout"] != "code" or not sl["code"].strip():
+            out.append(sl)
+            continue
+        lines = sl["code"].strip("\n").split("\n")
+        budget = 11 if sl["notes"] else 16
+        chunks, cur, n = [], [], 0
+        for l in lines:
+            v = max(1, math.ceil(len(l) / per_line))
+            if cur and n + v > budget:
+                chunks.append(cur); cur, n = [], 0
+            cur.append(l); n += v
+        chunks.append(cur)
+        if len(chunks) == 1:
+            out.append(sl)
+            continue
+        for i, ch in enumerate(chunks):
+            s2 = dict(sl)
+            s2["code"] = "\n".join(ch)
+            if i < len(chunks) - 1:
+                s2["notes"], s2["callout"] = [], ""
+            if i > 0:
+                s2["title"] = sl["title"] + " (cont.)"
+                s2["kicker"] = (sl["kicker"] + " CONT.").strip()
+            out.append(s2)
+    return out
+
+
+def finalize_content(topic, c, theme, fmt):
+    """Normalise the model output and build the full slide list (cover + body + closing)."""
+    if not isinstance(c, dict):
+        raise ValueError("Gemini returned an unexpected response. Click Try again.")
+    cov = c.get("cover") if isinstance(c.get("cover"), dict) else {}
+    title = str(cov.get("title") or c.get("post_title") or topic.get("topic", ""))
+    items = c.get("items") or []
+    if theme["ctype"] == "pack" and items:  # the cover count must match what is inside
+        nums = re.findall(r"\d+", title)
+        if len(nums) == 1 and int(nums[0]) != len(items):
+            title = title.replace(nums[0], str(len(items)), 1)
+    cov = dict(title=title, subtitle=str(cov.get("subtitle", "")), badge=str(cov.get("badge", "")))
+    c["cover"] = cov
+    c["cover_text"] = plain(title)
+    slides = []
+    if fmt == "Carousel":
+        body = build_pack_slides(c) if items else [normalize_slide(s, i + 2) for i, s in enumerate(c.get("slides") or [])]
+        if not body:
+            raise ValueError("Gemini returned no slides. Click Try again.")
+        cover = normalize_slide(dict(layout="cover", title=title, subtitle=cov["subtitle"], badge=cov["badge"],
+                                     kicker=topic.get("pillar", "")), 1)
+        slides = [cover] + split_long_code(body) + [closing_slide(c)]
+    elif fmt == "Reel" and not c.get("reel_script"):
+        raise ValueError("Gemini returned no reel script. Click Try again.")
+    c["carousel_slides"] = slides
+    return c
+
+
+# ---------------------------- Templates (3 locked looks) ----------------------------
+TEMPLATES = {
+    # white, condensed black caps, one red keyword - for interview / cheat-sheet packs
+    "Interview Pack": dict(
+        bg=((255, 255, 255), (244, 244, 241)), text=(10, 10, 10), muted=(100, 100, 100),
+        accent=(220, 38, 38), hl=(220, 38, 38), title_color=(10, 10, 10),
+        title_font="display", cover_caps=True, cover_max=190, cover_lh=1.06,
+        code_bg=(17, 17, 17), code_text=(235, 235, 235), kw=(250, 204, 21), st=(134, 239, 172),
+        num=(147, 197, 253), cm=(140, 140, 140)),
+    # cream paper, deep-red serif title - for explainers and "X vs Y"
+    "Explainer": dict(
+        bg=((250, 246, 238), (242, 235, 222)), text=(41, 37, 36), muted=(120, 113, 108),
+        accent=(153, 27, 27), hl=(41, 37, 36), title_color=(153, 27, 27),
+        title_font="serif", cover_caps=False, cover_max=150, cover_lh=1.14,
+        code_bg=(41, 37, 36), code_text=(245, 245, 244), kw=(251, 146, 60), st=(134, 239, 172),
+        num=(253, 224, 71), cm=(150, 143, 138)),
+    # dark card, orange day badge - for roadmaps / N-day plans
+    "Plan": dict(
+        bg=((24, 24, 27), (39, 39, 42)), text=(250, 250, 250), muted=(161, 161, 170),
+        accent=(234, 88, 12), hl=(251, 146, 60), title_color=(250, 250, 250),
+        title_font="bold", cover_caps=False, cover_max=132, cover_lh=1.14,
+        code_bg=(9, 9, 11), code_text=(228, 228, 231), kw=(251, 146, 60), st=(74, 222, 128),
+        num=(96, 165, 250), cm=(113, 113, 122)),
 }
+
 SQL_KW = set("""SELECT FROM WHERE GROUP BY ORDER HAVING JOIN LEFT RIGHT INNER OUTER FULL ON AS WITH OVER PARTITION
 AND OR NOT IN IS NULL LIMIT DISTINCT CASE WHEN THEN ELSE END UNION ALL INSERT INTO UPDATE DELETE CREATE TABLE
 ASC DESC BETWEEN LIKE EXISTS COUNT SUM AVG MIN MAX ROW_NUMBER RANK DENSE_RANK LAG LEAD DEF IMPORT RETURN FOR
 IF ELIF PRINT LAMBDA""".split())
-FONT_DIRS = ["/usr/share/fonts/truetype/dejavu/", "/usr/share/fonts/dejavu/", ""]
+
+# ---------------------------- Fonts ----------------------------
+# Put these TTFs (all free on Google Fonts) in a "fonts" folder next to app.py. Anything missing falls back to DejaVu.
+FONT_FILES = {
+    "display": ["Anton-Regular.ttf", "LeagueGothic-Regular.ttf", "BebasNeue-Regular.ttf", "Oswald-Bold.ttf"],
+    "serif": ["PlayfairDisplay-Bold.ttf", "PlayfairDisplay-SemiBold.ttf", "Fraunces-Bold.ttf",
+              "PlayfairDisplay-VariableFont_wght.ttf"],
+    "bold": ["Poppins-Bold.ttf", "Poppins-SemiBold.ttf", "Montserrat-Bold.ttf"],
+    "reg": ["Poppins-Regular.ttf", "Montserrat-Regular.ttf"],
+    "mono": ["JetBrainsMono-Regular.ttf", "RobotoMono-Regular.ttf"],
+    "monob": ["JetBrainsMono-Bold.ttf", "RobotoMono-Bold.ttf"],
+}
+FALLBACK_FONT = {"display": "DejaVuSans-Bold.ttf", "serif": "DejaVuSerif-Bold.ttf", "bold": "DejaVuSans-Bold.ttf",
+                 "reg": "DejaVuSans.ttf", "mono": "DejaVuSansMono.ttf", "monob": "DejaVuSansMono-Bold.ttf"}
 
 
+def _font_dirs():
+    dirs = []
+    try:
+        dirs.append(Path(__file__).resolve().parent / "fonts")
+    except NameError:
+        pass
+    dirs += [Path("fonts"), Path("/usr/share/fonts/truetype/dejavu"), Path("/usr/share/fonts/dejavu"), Path(".")]
+    return dirs
+
+
+@lru_cache(maxsize=None)
+def _font_path(kind: str):
+    """(path, is_fallback) for a font kind."""
+    dirs = _font_dirs()
+    for name in FONT_FILES[kind]:
+        for d in dirs:
+            p = d / name
+            if p.exists():
+                return str(p), False
+    for d in dirs:
+        p = d / FALLBACK_FONT[kind]
+        if p.exists():
+            return str(p), True
+    return FALLBACK_FONT[kind], True
+
+
+def fonts_missing():
+    """Font kinds that fell back to DejaVu (so the UI can warn once)."""
+    return [k for k in FONT_FILES if _font_path(k)[1]]
+
+
+@lru_cache(maxsize=None)
 def font(kind: str, size: int):
-    names = {"bold": "DejaVuSans-Bold.ttf", "reg": "DejaVuSans.ttf", "mono": "DejaVuSansMono.ttf",
-             "monob": "DejaVuSansMono-Bold.ttf"}
-    for d in FONT_DIRS:
-        try:
-            return ImageFont.truetype(d + names[kind], size)
-        except OSError:
-            continue
-    return ImageFont.load_default(size)  # Pillow >= 10.1 scalable fallback
+    try:
+        return ImageFont.truetype(_font_path(kind)[0], size)
+    except OSError:
+        return ImageFont.load_default(size)  # Pillow >= 10.1 scalable fallback
 
 
 def clean(text: str) -> str:
-    """DejaVu has no emoji glyphs, so convert/remove them (keeps the check/cross marks DejaVu does have)."""
+    """Fonts have no emoji glyphs, so convert/remove them (keeps check/cross marks)."""
     text = str(text).replace("\u27a1\ufe0f", "\u2192").replace("\u27a1", "\u2192")
     text = re.sub(r"(\d)\ufe0f?\u20e3", r"\1.", text)
     text = re.sub(r"[\U0001F000-\U0001FFFF\u2600-\u2712\u2719-\u27BF\u2B00-\u2BFF\uFE0F\u200d]", "", text)
@@ -633,13 +740,69 @@ def fit_text(draw, text, kind, max_w, max_h, start, minimum, spacing=1.3):
     return f, wrap(draw, text, f, max_w), minimum
 
 
-def draw_code(draw, code, th, x, y, w, h):
+# ----- rich text: *word* gets the highlight colour -----
+def rich_chunks(text):
+    text = re.sub(r"\*([^*]+)\*", lambda m: " ".join(f"*{w}*" for w in m.group(1).split()), str(text))
+    out = []
+    for ch in text.split():
+        parts = [(p.strip("*") if p.startswith("*") else p, p.startswith("*"))
+                 for p in re.findall(r"\*[^*]+\*|[^*]+", ch)]
+        out.append(parts)
+    return out
+
+
+def _chunk_w(draw, parts, f):
+    return sum(draw.textlength(t, font=f) for t, _ in parts)
+
+
+def wrap_rich(draw, text, f, max_w, upper=False):
+    chunks = rich_chunks(text.upper() if upper else text)
+    sp = draw.textlength(" ", font=f)
+    lines, cur, cur_w = [], [], 0
+    for ch in chunks:
+        w = _chunk_w(draw, ch, f)
+        add = w if not cur else sp + w
+        if cur and cur_w + add > max_w:
+            lines.append(cur); cur, cur_w = [ch], w
+        else:
+            cur.append(ch); cur_w += add
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def fit_rich(draw, text, kind, max_w, max_h, start, minimum, spacing=1.15, upper=False):
+    text = clean(text)
+    for size in range(start, minimum - 1, -2):
+        f = font(kind, size)
+        lines = wrap_rich(draw, text, f, max_w, upper)
+        widest = max((sum(_chunk_w(draw, c, f) for c in ln) for ln in lines), default=0)
+        if len(lines) * size * spacing <= max_h and widest <= max_w * 1.02:
+            return f, lines, size
+    f = font(kind, minimum)
+    return f, wrap_rich(draw, text, f, max_w, upper), minimum
+
+
+def draw_rich(d, lines, f, x, y, line_h, color, hl):
+    sp = d.textlength(" ", font=f)
+    for ln in lines:
+        cx = x
+        for ch in ln:
+            for t, is_hl in ch:
+                d.text((cx, y), t, font=f, fill=hl if is_hl else color)
+                cx += d.textlength(t, font=f)
+            cx += sp
+        y += line_h
+    return y
+
+
+def draw_code(draw, code, th, x, y, w, h, start=40, min_size=28):
     code = code.replace("\t", "    ").strip("\n")
     pad = 30
     ix, iw, ih = x + pad, w - 2 * pad, h - 66 - pad
     lines = code.split("\n") or [""]
-    size = 40
-    while size > 18:
+    size = start
+    while size > min_size:
         f = font("mono", size)
         cw = draw.textlength("M", font=f)
         if max(len(l) for l in lines) * cw <= iw and len(lines) * size * 1.32 <= ih:
@@ -654,7 +817,7 @@ def draw_code(draw, code, th, x, y, w, h):
         while len(l) > maxch:
             flat.append(l[:maxch]); l = " " * (indent + 2) + l[maxch:]
         flat.append(l)
-    panel_h = min(h, int(66 + len(flat) * size * 1.32 + pad))
+    panel_h = int(66 + len(flat) * size * 1.32 + pad)
     draw.rounded_rectangle([x, y, x + w, y + panel_h], radius=28, fill=th["code_bg"])
     for i, col in enumerate([(248, 113, 113), (251, 191, 36), (74, 222, 128)]):
         draw.ellipse([x + 30 + i * 34, y + 26, x + 46 + i * 34, y + 42], fill=col)
@@ -672,7 +835,6 @@ def draw_code(draw, code, th, x, y, w, h):
             draw.text((cx, ly), t, font=f, fill=col)
             cx += draw.textlength(t, font=f)
         ly += size * 1.32
-
     return panel_h
 
 
@@ -689,40 +851,38 @@ def mid_bg(th):
 
 
 def split_lead(p):
-    p = clean(p)
+    p = clean(plain(p))
     if ":" in p[:70]:
         lead, rest = p.split(":", 1)
         return lead.strip(), rest.strip()
     return "", p
 
 
-def draw_points(d, pts, th, x, y, w, h, max_size=48, badge_kind="num", compact=False, split=True):
+def draw_points(d, pts, th, x, y, w, h, max_size=48, badge_kind="num", compact=False, split=True, min_size=28):
     """Cards with a numbered badge, bold lead and a short explanation. Fills the area."""
     pts = [p for p in pts if p and str(p).strip()][:5]
     if not pts or h < 60:
         return y
-    parts = [split_lead(p) if split else ("", clean(p)) for p in pts]
+    parts = [split_lead(p) if split else ("", clean(plain(p))) for p in pts]
     pad = 16 if compact else 26
     gap = 12 if compact else 20
     card = blend(mid_bg(th), th["text"], 0.09)
     fg = (20, 20, 30) if lum(th["accent"]) > 140 else (255, 255, 255)
-    for size in range(max_size, 21, -2):
+    blocks, total, size = [], 0, max_size
+    for size in range(max_size, min_size - 1, -2):
         badge = int(size * (1.05 if compact else 1.3))
-        tx = x + pad + badge + 22
-        tw = w - (tx - x) - pad
+        tw = w - (pad + badge + 22) - pad
         fl, fr = font("bold", size), font("reg", size - 4)
         blocks, total = [], 0
         for lead, rest in parts:
             ll = wrap(d, lead, fl, tw) if lead else []
-            rl = wrap(d, rest, fr, tw) if rest else []
-            if not lead:  # no lead: show the sentence at the larger size
+            if lead:
+                rl, fr_use = (wrap(d, rest, fr, tw) if rest else []), fr
+            else:  # no lead: show the sentence at the larger size
                 rl, fr_use = wrap(d, rest, fl, tw), fl
-            else:
-                fr_use = fr
-            body_h = len(ll) * size * 1.25 + len(rl) * (fr_use.size) * 1.32 + (6 if ll and rl else 0)
-            ch = max(body_h, badge) + 2 * pad
-            blocks.append((ll, rl, ch, fr_use))
-            total += ch
+            body_h = len(ll) * size * 1.25 + len(rl) * fr_use.size * 1.32 + (6 if ll and rl else 0)
+            blocks.append((ll, rl, max(body_h, badge) + 2 * pad, fr_use))
+            total += blocks[-1][2]
         total += gap * (len(pts) - 1)
         if total <= h:
             break
@@ -730,15 +890,14 @@ def draw_points(d, pts, th, x, y, w, h, max_size=48, badge_kind="num", compact=F
         total -= blocks.pop()[2] + gap
     leftover = max(0, h - total)
     extra = min(26, leftover / max(1, len(pts) - 1)) if len(pts) > 1 else 0
-    y0 = y + min(50, max(0, leftover - extra * (len(pts) - 1)) / 2)
-    cy = y0
+    cy = y + min(50, max(0, leftover - extra * (len(pts) - 1)) / 2)
+    badge = int(size * (1.05 if compact else 1.3))
     for i, (ll, rl, ch, fr_use) in enumerate(blocks):
         d.rounded_rectangle([x, cy, x + w, cy + ch], radius=22, fill=card)
         by = cy + (ch - badge) / 2
         d.ellipse([x + pad, by, x + pad + badge, by + badge], fill=th["accent"])
         glyph = "\u2713" if badge_kind == "check" else str(i + 1)
-        gf = font("bold", int(badge * 0.5))
-        d.text((x + pad + badge / 2, by + badge / 2), glyph, font=gf, fill=fg, anchor="mm")
+        d.text((x + pad + badge / 2, by + badge / 2), glyph, font=font("bold", int(badge * 0.5)), fill=fg, anchor="mm")
         ty = cy + (ch - (len(ll) * size * 1.25 + len(rl) * fr_use.size * 1.32 + (6 if ll and rl else 0))) / 2
         tx = x + pad + badge + 22
         for l in ll:
@@ -746,14 +905,13 @@ def draw_points(d, pts, th, x, y, w, h, max_size=48, badge_kind="num", compact=F
         if ll and rl:
             ty += 6
         for l in rl:
-            col = th["muted"] if ll else th["text"]
-            d.text((tx, ty), l, font=fr_use, fill=col); ty += fr_use.size * 1.32
+            d.text((tx, ty), l, font=fr_use, fill=th["muted"] if ll else th["text"]); ty += fr_use.size * 1.32
         cy += ch + gap + extra
     return cy
 
 
 def callout_box(d, text, th, w):
-    text = clean(text)
+    text = clean(plain(text))
     pad = 26
     f, lines, size = fit_text(d, text, "bold", w - 2 * pad - 14, 150, 40, 28, 1.25)
     return f, lines, size, int(26 + len(lines) * size * 1.25 + 2 * pad)
@@ -771,16 +929,18 @@ def draw_callout(d, th, x, bottom, w, f, lines, size, h):
     return top
 
 
-def draw_compare(d, before, after, th, x, y, w, h):
+def draw_compare(d, sl, th, x, y, w, h):
     gap = 22
     ch = (h - gap) / 2
     card = blend(mid_bg(th), th["text"], 0.09)
-    for i, (label, txt, col) in enumerate((("BEFORE", before, (248, 113, 113)), ("AFTER", after, (74, 222, 128)))):
+    rows = ((clean(plain(sl["left_label"])).upper()[:22], sl["before"], (248, 113, 113)),
+            (clean(plain(sl["right_label"])).upper()[:22], sl["after"], (74, 222, 128)))
+    for i, (label, txt, col) in enumerate(rows):
         cy = y + i * (ch + gap)
         d.rounded_rectangle([x, cy, x + w, cy + ch], radius=24, fill=card)
         d.rounded_rectangle([x, cy, x + 12, cy + ch], radius=6, fill=col)
         d.text((x + 40, cy + 28), label, font=font("bold", 30), fill=col)
-        f, lines, size = fit_text(d, clean(txt), "reg", w - 80, ch - 100, 46, 26, 1.35)
+        f, lines, size = fit_text(d, clean(plain(txt)), "reg", w - 80, ch - 100, 46, 28, 1.35)
         ty = cy + 78
         for l in lines:
             if l == "":
@@ -788,6 +948,32 @@ def draw_compare(d, before, after, th, x, y, w, h):
                 continue
             d.text((x + 40, ty), l, font=f, fill=th["text"]); ty += size * 1.35
     return y + h
+
+
+def render_cover(d, sl, th, cw):
+    """Cover = huge promise text. No cards, no callout."""
+    badge = clean(plain(sl.get("badge", "")))
+    top, area_h = 170, 800
+    f, lines, size = fit_rich(d, sl["title"], th["title_font"], cw, area_h, th["cover_max"], 64,
+                              th["cover_lh"], upper=th["cover_caps"])
+    lh = size * th["cover_lh"]
+    block = len(lines) * lh
+    y = top + max(0, (area_h - block) / 2)
+    d.rounded_rectangle([M, y - 44, M + 130, y - 30], radius=7, fill=th["accent"])
+    y = draw_rich(d, lines, f, M, y, lh, th["title_color"], th["hl"])
+    sub = clean(plain(sl["subtitle"]))
+    if sub:
+        sw = cw - (200 if badge else 0)
+        fb, bl, bs = fit_text(d, sub, "reg", sw, 140, 36, 26, 1.35)
+        y += 26
+        for l in bl:
+            d.text((M, y), l, font=fb, fill=th["muted"]); y += bs * 1.35
+    if badge:
+        r = 82
+        cx, cy = W - M - r, H - 235
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=th["accent"])
+        fg = (20, 20, 30) if lum(th["accent"]) > 140 else (255, 255, 255)
+        d.text((cx, cy), badge[:5], font=font("bold", 64 if len(badge) <= 2 else 44), fill=fg, anchor="mm")
 
 
 def render_slide(sl, idx, total, th):
@@ -803,71 +989,59 @@ def render_slide(sl, idx, total, th):
     d.text((W - M - d.textlength(foot, font=ff), H - 88), foot, font=ff, fill=th["muted"])
     d.text((M, H - 86), "DATA ANALYTICS", font=font("reg", 26), fill=th["muted"])
 
+    if sl["layout"] == "cover":
+        render_cover(d, sl, th, cw)
+        return img
+
     bottom = H - 125
     if sl["callout"]:
         cf, cl, cs, chh = callout_box(d, sl["callout"], th, cw)
-        ctop = draw_callout(d, th, M, bottom, cw, cf, cl, cs, chh)
-        content_bottom = ctop - 28
+        content_bottom = draw_callout(d, th, M, bottom, cw, cf, cl, cs, chh) - 28
     else:
         content_bottom = bottom
 
-    title = clean(sl["title"])
-    if sl["layout"] == "cover":
-        d.rounded_rectangle([M, 150, M + 120, 162], radius=6, fill=th["accent"])
-        kick = clean(sl["kicker"]).upper()
-        if kick:
-            d.text((M, 185), kick, font=font("bold", 28), fill=th["accent"])
-        f, lines, size = fit_text(d, title, "bold", cw, 300, 84, 54, 1.15)
-        y = 240
-        for l in lines:
-            d.text((M, y), l, font=f, fill=th["text"]); y += size * 1.15
-        if sl["subtitle"]:
-            fb, bl, bs = fit_text(d, clean(sl["subtitle"]), "reg", cw, 170, 40, 26, 1.35)
-            y += 18
-            for l in bl:
-                d.text((M, y), l, font=fb, fill=th["muted"]); y += bs * 1.35
-        y += 30
-        draw_points(d, sl["points"], th, M, int(y), cw, int(content_bottom - y), 40, "check", compact=True)
-        return img
-
-    kick = clean(sl["kicker"]).upper()
+    kick = clean(plain(sl["kicker"])).upper()
     d.rounded_rectangle([M, 140, M + 100, 150], radius=5, fill=th["accent"])
     if kick:
         d.text((M, 168), kick, font=font("bold", 28), fill=th["accent"])
-    f, lines, size = fit_text(d, title, "bold", cw, 160, 64, 42, 1.15)
+    f, lines, size = fit_rich(d, sl["title"], th["title_font"], cw, 170, 66, 42, 1.12)
     y = 212
-    for l in lines:
-        d.text((M, y), l, font=f, fill=th["text"]); y += size * 1.15
+    y = draw_rich(d, lines, f, M, y, size * 1.12, th["title_color"], th["hl"])
     y = int(y + 26)
     area = content_bottom - y
 
     if sl["layout"] == "code":
         has_notes = bool(sl["notes"])
-        panel_max = int(area * (0.56 if has_notes else 1.0))
-        ph = draw_code(d, sl["code"], th, M, y, cw, panel_max)
+        ph = draw_code(d, sl["code"], th, M, y, cw, int(area * (0.56 if has_notes else 1.0)))
         y = int(y + ph + 24)
         if has_notes:
-            draw_points(d, sl["notes"], th, M, y, cw, int(content_bottom - y), 36, "num", compact=True, split=False)
+            draw_points(d, sl["notes"], th, M, y, cw, int(content_bottom - y), 36, "num", compact=True,
+                        split=False, min_size=26)
     elif sl["layout"] == "compare":
-        draw_compare(d, sl["before"], sl["after"], th, M, y, cw, area)
+        draw_compare(d, sl, th, M, y, cw, area)
+    elif sl["layout"] == "qa":
+        has_code = bool(sl["code"].strip())
+        if has_code:
+            ph = draw_code(d, sl["code"], th, M, y, cw, int(area * 0.5), start=36, min_size=26)
+            y = int(y + ph + 22)
+        draw_points(d, sl["points"], th, M, y, cw, int(content_bottom - y), 44, "num", compact=has_code)
     else:
         draw_points(d, sl["points"], th, M, y, cw, area, 50, "num")
     return img
 
 
-def make_images(topic, c, theme_name):
-    th = THEMES[theme_name]
-    out = []
+def make_images(topic, c, template_name):
+    th = TEMPLATES[template_name]
     slides = c.get("carousel_slides") or []
+    out = []
     if slides:
         n = len(slides)
-        for i, raw in enumerate(slides, 1):
-            out.append((f"slide_{i:02d}.png", render_slide(normalize_slide(raw, i), i, n, th)))
+        for i, sl in enumerate(slides, 1):
+            out.append((f"slide_{i:02d}.png", render_slide(sl, i, n, th)))
     else:  # Reel / single image -> cover thumbnail
-        hooks = c.get("hooks") or [""]
-        cover = normalize_slide(dict(layout="cover", kicker=topic.get("pillar", ""),
-                                     title=c.get("cover_text") or topic.get("topic", ""),
-                                     subtitle=hooks[0], callout=c.get("cta", "")), 1)
+        cov = c.get("cover") or {}
+        cover = normalize_slide(dict(layout="cover", title=cov.get("title") or c.get("cover_text") or topic.get("topic", ""),
+                                     subtitle=cov.get("subtitle", ""), badge=cov.get("badge", "")), 1)
         out.append(("cover.png", render_slide(cover, 1, 1, th)))
     files = []
     for name, im in out:
@@ -889,33 +1063,175 @@ def pdf_from_pngs(files, title="Instagram carousel"):
     buf = io.BytesIO()
     kw = dict(save_all=True, append_images=pages[1:], resolution=150.0)  # 1080x1350 px -> 7.2 x 9 in pages
     try:
-        pages[0].save(buf, "PDF", quality=95, subsampling=0, title=title, author="@analyst_shubhi", **kw)
+        pages[0].save(buf, "PDF", quality=95, subsampling=0, title=title, author=HANDLE, **kw)
     except (TypeError, ValueError):  # older Pillow without these options
         buf = io.BytesIO()
         pages[0].save(buf, "PDF", **kw)
     return buf.getvalue()
+# ===== SLIDE LOGIC END =====
+
+
+# ---------------------------- Word docs ----------------------------
+def _mono(par):
+    for r in par.runs:
+        r.font.name = "Consolas"
+
+
+def build_docx(topic, c) -> bytes:
+    """Full content plan for the creator (not for followers)."""
+    d = Document()
+    d.styles["Normal"].font.size = Pt(11)
+    d.add_heading(f"Content Plan - {now_ist():%d %b %Y}", 0)
+
+    d.add_heading("Post title", 1)
+    d.add_paragraph(c.get("post_title") or topic.get("topic", "")).runs[0].bold = True
+    d.add_heading("Cover (slide 1)", 1)
+    cov = c.get("cover") or {}
+    for k in ("title", "subtitle", "badge"):
+        p = d.add_paragraph(); p.add_run(k.title() + ": ").bold = True; p.add_run(plain(cov.get(k, "")))
+    d.add_heading("Topic", 1)
+    d.add_paragraph(topic.get("topic", "")).runs[0].bold = True
+    for k in ("pillar", "format", "angle", "why_today", "target_pain_point"):
+        p = d.add_paragraph(); p.add_run(k.replace("_", " ").title() + ": ").bold = True; p.add_run(str(topic.get(k, "")))
+    d.add_heading("Work scenario", 1)
+    d.add_paragraph(c.get("work_scenario", ""))
+    d.add_heading("Hook options", 1)
+    for h in c.get("hooks", []):
+        d.add_paragraph(str(h), style="List Number")
+
+    if c.get("reel_script"):
+        d.add_heading("Reel script", 1)
+        t = d.add_table(rows=1, cols=5)
+        t.style = "Light Grid Accent 1"
+        for i, h in enumerate(("Time", "Visual", "Voiceover", "Overlay top", "Overlay bottom")):
+            t.rows[0].cells[i].text = h
+        for r in c["reel_script"]:
+            cells = t.add_row().cells
+            for i, k in enumerate(("time", "visual", "voiceover", "overlay_top", "overlay_bottom")):
+                cells[i].text = str(r.get(k, ""))
+
+    if c.get("carousel_slides"):
+        d.add_heading("Carousel slides", 1)
+        for i, sl in enumerate(c["carousel_slides"], 1):
+            head = f"Slide {i}: {plain(sl['title'])}" + (f"  [{sl['kicker']}]" if sl["kicker"] else "")
+            d.add_paragraph().add_run(head).bold = True
+            if sl["subtitle"]:
+                d.add_paragraph(sl["subtitle"])
+            for p_ in sl["points"]:
+                d.add_paragraph(plain(p_), style="List Bullet")
+            if sl["code"]:
+                _mono(d.add_paragraph(sl["code"]))
+            for n_ in sl["notes"]:
+                d.add_paragraph(n_, style="List Bullet")
+            if sl["before"] or sl["after"]:
+                d.add_paragraph(f"{sl['left_label']}: {sl['before']}")
+                d.add_paragraph(f"{sl['right_label']}: {sl['after']}")
+            if sl["callout"]:
+                p_ = d.add_paragraph(); p_.add_run("Takeaway: ").bold = True; p_.add_run(plain(sl["callout"]))
+
+    d.add_heading("Caption", 1)
+    d.add_paragraph(c.get("caption", ""))
+    p = d.add_paragraph(); p.add_run("CTA: ").bold = True; p.add_run(str(c.get("cta", "")))
+    d.add_paragraph(" ".join(c.get("hashtags", [])))
+    if c.get("lead_magnet_keyword"):
+        p = d.add_paragraph(); p.add_run("Lead magnet keyword: ").bold = True; p.add_run(c["lead_magnet_keyword"])
+    if c.get("gotchas"):
+        d.add_heading("Gotchas", 1)
+        for g in c["gotchas"]:
+            d.add_paragraph(str(g), style="List Bullet")
+    if c.get("interview_angle"):
+        d.add_heading("Interview angle", 1)
+        d.add_paragraph(c["interview_angle"])
+    d.add_heading("Verify before posting", 1)
+    for chk in ("Run every query / formula / program on the sample data and confirm the output matches.",
+                "The number on the cover equals what the post actually contains.",
+                "Remove any number you cannot source.",
+                "Check the SQL dialect (PostgreSQL / MySQL / SQL Server) matches what you say."):
+        d.add_paragraph(chk, style="List Bullet")
+    d.add_heading("Story ideas", 1)
+    for s in c.get("story_ideas", []):
+        d.add_paragraph(str(s), style="List Bullet")
+    p = d.add_paragraph(); p.add_run("Best time to post: ").bold = True; p.add_run(str(c.get("best_time_to_post", "")))
+
+    buf = io.BytesIO(); d.save(buf)
+    return buf.getvalue()
+
+
+def build_resource_docx(topic, c) -> bytes:
+    """Follower-facing lead magnet built from the pack items ("Comment PDF to get it")."""
+    d = Document()
+    d.styles["Normal"].font.size = Pt(11)
+    d.add_heading(plain((c.get("cover") or {}).get("title")) or topic.get("topic", ""), 0)
+    d.add_paragraph(f"By {HANDLE} - save it, practise it, share it with a friend who is learning data.")
+    label = str(c.get("item_label") or "QUESTION").title()
+    for i, it in enumerate(c.get("items") or [], 1):
+        d.add_heading(f"{label} {i}: {it.get('q', '')}", 2)
+        if it.get("code"):
+            _mono(d.add_paragraph(str(it["code"])))
+        ans = it.get("answer") or []
+        for a in ([ans] if isinstance(ans, str) else ans):
+            d.add_paragraph(plain(a), style="List Bullet")
+        if it.get("tip"):
+            p = d.add_paragraph(); p.add_run("Remember: ").bold = True; p.add_run(plain(it["tip"]))
+    d.add_paragraph()
+    d.add_paragraph(f"Follow {HANDLE} for daily data content.")
+    buf = io.BytesIO(); d.save(buf)
+    return buf.getvalue()
 
 
 # ---------------------------- State & caching ----------------------------
-@st.cache_resource
-def topic_history() -> list:
-    """Shared in-memory list of topics used (resets if the app restarts)."""
+HIST_FILE = None
+try:
+    HIST_FILE = Path(__file__).resolve().with_name("topic_history.json")
+except NameError:
+    pass
+
+
+def _load_history() -> list:
+    for p in (HIST_FILE, Path("/tmp/topic_history.json")):
+        try:
+            if p and p.exists():
+                return [str(x) for x in json.loads(p.read_text(encoding="utf-8"))][-200:]
+        except Exception:
+            continue
     return []
 
 
+def _save_history(hist: list):
+    for p in (HIST_FILE, Path("/tmp/topic_history.json")):
+        try:
+            if p:
+                p.write_text(json.dumps(hist[-200:], ensure_ascii=False), encoding="utf-8")
+                return
+        except Exception:
+            continue
+
+
+@st.cache_resource
+def topic_history() -> list:
+    """Shared topic list, persisted to topic_history.json so restarts do not repeat topics."""
+    return _load_history()
+
+
 @st.cache_data(show_spinner=False)
-def plan_for(day: str, version: int, profile: str, theme_name: str, level: str):
+def plan_for(day: str, version: int, profile: str, theme_name: str, level: str, fmt_pick: str):
     """Cached per day: reopening the app today reuses the plan; 'version' forces a new one."""
+    theme = dict(WEEKDAY_THEMES[theme_name])
+    if fmt_pick != "Auto":
+        theme["fmt"] = fmt_pick
     hist = topic_history()
-    topic, content = generate_pack(profile, hist, theme_name, WEEKDAY_THEMES[theme_name], level)
+    topic, content = generate_pack(profile, hist, theme_name, theme, level)
+    content = finalize_content(topic, content, theme, theme["fmt"])
     hist.append(topic.get("topic", ""))
-    return topic, content, build_docx(topic, content)
+    _save_history(hist)
+    resource = build_resource_docx(topic, content) if content.get("items") else b""
+    return topic, content, build_docx(topic, content), resource
 
 
 @st.cache_data(show_spinner=False)
-def render_exports(topic: dict, c: dict, theme_name: str, title: str):
+def render_exports(topic: dict, c: dict, template_name: str, title: str):
     """Cached so PNGs / ZIP / PDF are not rebuilt on every rerun (e.g. after a download click)."""
-    files = make_images(topic, c, theme_name)
+    files = make_images(topic, c, template_name)
     return files, zip_files(files), pdf_from_pngs(files, title)
 
 
@@ -953,11 +1269,16 @@ today = today_date.isoformat()
 theme_names = list(WEEKDAY_THEMES)
 theme_pick = st.selectbox("Content theme", theme_names, index=today_date.weekday(),
                           help="Defaults to today's weekday theme; change it to explore other content types.")
-st.caption(WEEKDAY_THEMES[theme_pick])
-level = st.radio("Difficulty", ["Beginner", "Beginner+", "Intermediate"], horizontal=True,
-                 help="Beginner = basics a fresher meets in the first months. Keep it on Beginner for your audience.")
+st.caption(WEEKDAY_THEMES[theme_pick]["desc"])
+c1, c2 = st.columns(2)
+with c1:
+    level = st.radio("Difficulty", ["Beginner", "Beginner+", "Intermediate"], horizontal=True,
+                     help="Keep it on Beginner for your audience.")
+with c2:
+    fmt_pick = st.radio("Format", ["Auto", "Carousel", "Reel"], horizontal=True,
+                        help="Auto = the theme's default (Friday is a face reel, the rest are carousels).")
 
-current = (profile, theme_pick, level)
+current = (profile, theme_pick, level, fmt_pick)
 if st.session_state.applied is None:  # nothing generated yet: wait for the button (no auto-generation)
     st.info("Nothing is generated automatically. Click the button to create today's content (uses 1 Gemini request).")
     if st.button("✨ Generate", type="primary", width="stretch"):
@@ -972,8 +1293,8 @@ if current != st.session_state.applied:
         st.session_state.version += 1
         st.rerun()
 
-p_, t_, l_ = st.session_state.applied
-key = (today, st.session_state.version, p_, t_, l_)
+p_, t_, l_, f_ = st.session_state.applied
+key = (today, st.session_state.version, p_, t_, l_, f_)
 
 if st.session_state.get("err_key") == key:  # failed earlier: do NOT auto-retry (saves quota)
     st.error(st.session_state.get("err_msg", "Generation failed."))
@@ -984,7 +1305,7 @@ if st.session_state.get("err_key") == key:  # failed earlier: do NOT auto-retry 
 
 try:
     with st.spinner("Picking today's topic and writing your content (1 Gemini request, usually 30-90 seconds)..."):
-        topic, c, docx_bytes = plan_for(*key)
+        topic, c, docx_bytes, resource_bytes = plan_for(*key)
 except Exception as e:
     st.session_state.err_key = key
     st.session_state.err_msg = friendly_error(e)
@@ -1004,6 +1325,7 @@ def copy_box(text):
 
 post_title = c.get("post_title") or topic.get("topic", "")
 caption_full = (c.get("caption", "").strip() + "\n\n" + " ".join(c.get("hashtags", []))).strip()
+applied_theme = WEEKDAY_THEMES[t_]
 
 st.caption(f"{topic.get('format', '')} · {topic.get('pillar', '')} · best time: {c.get('best_time_to_post', '')}")
 st.markdown("### 📝 Post title")
@@ -1015,72 +1337,77 @@ copy_box(caption_full)
 
 b1, b2 = st.columns(2)
 b1.download_button(
-    "⬇️ Download .docx", docx_bytes, file_name=f"content_plan_{today}.docx",
+    "⬇️ Content plan (.docx)", docx_bytes, file_name=f"content_plan_{today}.docx",
     mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     width="stretch")
 if b2.button("🔄 Different topic", width="stretch"):
     st.session_state.applied = current
     st.session_state.version += 1
     st.rerun()
+if resource_bytes:
+    kw = c.get("lead_magnet_keyword") or "PDF"
+    st.download_button(f'⬇️ Lead-magnet resource (.docx) - for "Comment {kw}"', resource_bytes,
+                       file_name=f"resource_{today}.docx",
+                       mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                       width="stretch")
+
+# ---- Reel overlays
+if c.get("reel_script"):
+    st.markdown("### 🎬 Reel script + on-screen captions")
+    st.table([{"Time": r.get("time", ""), "Say": r.get("voiceover", ""), "Top caption": r.get("overlay_top", ""),
+               "Bottom caption": r.get("overlay_bottom", ""), "Show": r.get("visual", "")} for r in c["reel_script"]])
 
 # ---- PNG export
-st.markdown("### 🎨 Slides (PNG)")
-theme_name = st.selectbox("Theme", list(THEMES), key="theme")
-files, zip_bytes, pdf_bytes = render_exports(topic, c, theme_name, post_title)
+st.markdown("### 🎨 Slides (PNG)" if c.get("carousel_slides") else "### 🎨 Cover / thumbnail (PNG)")
+tpl_default = TEMPLATE_FOR_CTYPE[applied_theme["ctype"]]
+tpl_pick = st.selectbox("Template", ["Auto"] + list(TEMPLATES), key="tpl",
+                        help=f"Auto uses '{tpl_default}' for this content type. Keep templates consistent so followers "
+                             "recognise your posts.")
+template_name = tpl_default if tpl_pick == "Auto" else tpl_pick
+missing_fonts = fonts_missing()
+if missing_fonts:
+    st.warning("Using the plain DejaVu fallback font. For the real look, add these free Google Fonts to a **fonts/** "
+               "folder next to app.py: Anton-Regular.ttf, PlayfairDisplay-Bold.ttf, Poppins-Bold.ttf, "
+               "Poppins-Regular.ttf, JetBrainsMono-Regular.ttf, JetBrainsMono-Bold.ttf.")
+files, zip_bytes, pdf_bytes = render_exports(topic, c, template_name, post_title)
+slug = template_name.lower().replace(" ", "_")
 dl_zip, dl_pdf = st.columns(2)
-dl_zip.download_button(f"⬇️ All {len(files)} PNG(s) (.zip)", zip_bytes,
-                       file_name=f"{today}_{theme_name.lower().replace(' ', '_')}_slides.zip",
+dl_zip.download_button(f"⬇️ All {len(files)} PNG(s) (.zip)", zip_bytes, file_name=f"{today}_{slug}_slides.zip",
                        mime="application/zip", width="stretch")
-dl_pdf.download_button(f"⬇️ Download PDF ({len(files)} pages)", pdf_bytes,
-                       file_name=f"{today}_{theme_name.lower().replace(' ', '_')}_slides.pdf",
+dl_pdf.download_button(f"⬇️ Download PDF ({len(files)} pages)", pdf_bytes, file_name=f"{today}_{slug}_slides.pdf",
                        mime="application/pdf", type="primary", width="stretch")
 cols = st.columns(3)
 for i, (name, data) in enumerate(files):
     with cols[i % 3]:
         st.image(data, width="stretch")
-        st.download_button("PNG", data, file_name=name, mime="image/png", key=f"png_{i}_{theme_name}",
+        st.download_button("PNG", data, file_name=name, mime="image/png", key=f"png_{i}_{template_name}",
                            width="stretch")
 
 # ---- everything else, collapsed
-with st.expander("Full content pack (scenario, slide text, code, gotchas...)"):
+with st.expander("Full content pack (scenario, slide text, gotchas...)"):
     st.markdown(f"**Topic:** {topic.get('topic', '')}")
     st.write(f"**Angle:** {topic.get('angle', '')}")
     st.write(f"**Why today:** {topic.get('why_today', '')}")
-    st.write(f"**Work scenario:** {c.get('work_scenario') or topic.get('work_scenario', '')}")
+    st.write(f"**Work scenario:** {c.get('work_scenario', '')}")
+    cov = c.get("cover") or {}
+    st.write(f"**Cover:** {plain(cov.get('title'))}  ·  _{cov.get('subtitle', '')}_")
     st.markdown("**Hooks**")
     for h in c.get("hooks", []):
         st.write("- " + str(h))
-    if c.get("sample_data") or c.get("expected_output"):
-        st.markdown("**Sample data & expected output**")
-        if c.get("sample_data"):
-            st.code(c["sample_data"])
-        if c.get("expected_output"):
-            st.code(c["expected_output"])
-    ba = c.get("before_after") or {}
-    if ba:
-        st.markdown("**Impact on daily work**")
-        st.markdown(f"**Before:** {ba.get('before', '')}\n\n**After:** {ba.get('after', '')}\n\n**Impact:** {ba.get('impact', '')}")
-    if c.get("reel_script"):
-        st.markdown("**Reel script**")
-        st.table(c["reel_script"])
     if c.get("carousel_slides"):
         st.markdown("**Carousel slides (text)**")
-        for i, raw in enumerate(c["carousel_slides"], 1):
-            sl = normalize_slide(raw, i)
-            st.markdown(f"**Slide {i}: {sl['title']}**" + (f"  ·  _{sl['kicker']}_" if sl["kicker"] else ""))
-            for p_ in sl["points"]:
-                st.write("- " + p_)
+        for i, sl in enumerate(c["carousel_slides"], 1):
+            st.markdown(f"**Slide {i}: {plain(sl['title'])}**" + (f"  ·  _{sl['kicker']}_" if sl["kicker"] else ""))
+            for p_x in sl["points"]:
+                st.write("- " + plain(p_x))
             if sl["code"]:
                 st.code(sl["code"])
             for n_ in sl["notes"]:
                 st.write("- " + n_)
             if sl["before"] or sl["after"]:
-                st.write(f"**Before:** {sl['before']}  \n**After:** {sl['after']}")
+                st.write(f"**{sl['left_label']}:** {sl['before']}  \n**{sl['right_label']}:** {sl['after']}")
             if sl["callout"]:
-                st.info(sl["callout"])
-    if c.get("code_or_example"):
-        st.markdown("**Code / example**")
-        st.code(c["code_or_example"])
+                st.info(plain(sl["callout"]))
     if c.get("gotchas"):
         st.markdown("**Gotchas**")
         for g in c["gotchas"]:
@@ -1092,4 +1419,3 @@ with st.expander("Full content pack (scenario, slide text, code, gotchas...)"):
     st.markdown("**Story ideas**")
     for s_ in c.get("story_ideas", []):
         st.write("- " + str(s_))
-    st.write(f"**Cover text:** {c.get('cover_text', '')}")

@@ -10,7 +10,7 @@ v2 - reach-focused rewrite
   * Real fonts: drop TTFs into a ./fonts folder (see FONT_FILES). Falls back to DejaVu.
   * Topic history is saved to a JSON file so topics do not repeat after a restart.
 """
-import io, json, math, re, zipfile, datetime as dt
+import io, json, math, os, re, zipfile, datetime as dt
 from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -47,10 +47,10 @@ def now_ist() -> dt.datetime:
 DEFAULT_PROFILE = """
 Name: Shubhanshi | Handle: @analyst_shubhi | ~70k followers | Data Analyst based in Hyderabad
 Mission: help people bridge the gap between learning and getting hired in data.
-Audience: aspiring and junior data analysts/data engineers, career switchers, freshers, interview-preppers.
-AUDIENCE LEVEL: Intermediate. Most followers are entry-level job holders, freshers, and career switchers in their first months of
-learning. Topics must be basic, practical, and everyday. Never advanced theory.
-Topics she covers: SQL(all topics), Power BI/DAX, Excel, Python (pip/uv), statistics, data engineering (Spark, Airflow,
+Audience: aspiring and junior data analysts / data engineers, career switchers, freshers, interview-preppers.
+AUDIENCE LEVEL: BEGINNER. Most followers are students, freshers and career switchers in their first months of
+learning. Topics must be basic, practical and everyday. Never advanced theory.
+Topics she covers: SQL, Power BI/DAX, Excel, Python (pip/uv), statistics, data engineering (Spark, Airflow,
 Kafka, dbt, Delta Lake, lakehouse), GenAI / LLMs / AI agents / Claude workflows for analysts, interview prep, roadmaps.
 
 VOICE (learned from her real captions):
@@ -70,6 +70,59 @@ CAPTION PATTERNS SHE USES:
 3. Challenge post: broken SQL query -> "Can you find the bug?" -> first correct answer gets a pin + shoutout.
 4. Tool/cheat-sheet carousels: "Swipe for the cheat sheet 👉".
 5. Short hashtag set (3-6) like #SQL #LearnSQL #dataengineering, or none.
+
+HER REAL CAPTIONS (study the structure, density and tone):
+---
+Stop copy-pasting data into chat. 🚀 Connect Claude to the tools you already use: Excel, Chrome, Drive,
+BigQuery, Snowflake, Databricks, Amplitude, Slack. Which one are you connecting first? 👇
+Save 🔖 and follow @analyst_shubhi for more data + AI tips.
+---
+This query runs with no error... but gives NO output! 😳 Can you find the bug? 🔍 Comment your answer below 👇
+First correct answer gets a pin and a shoutout in my next video! 🔥 Follow for daily SQL tips for beginners 💻
+#SQL #LearnSQL #SQLForBeginners #Freshers #CodingChallenge
+---
+The Data Engineering Stack: 5 layers, 19 tools, explained simply! Swipe to see what each tool does, a beginner
+stack you can start with, and 8 terms to say in an interview. 📌 Save this and share it with a friend learning
+data engineering. Which layer do you want me to explain deeper? Tell me below 👇
+---
+Want to become a Data Engineer? Here is your roadmap! Swipe for 7 stages with what to study, the tools, a mini
+project for each stage, and how long it takes (about 10 to 13 months at 12 hours a week).
+📌 Save this and share it with a friend who is starting in data. Which stage are you on right now? Tell me below 👇
+---
+Working with Delta Lake in production? These 10 real-world scenarios are a must-know! 🔥 From duplicate records,
+slow MERGE operations, schema evolution, and concurrent writes to CDC, Time Travel, OPTIMIZE vs VACUUM, and more.
+This PDF covers practical troubleshooting scenarios that can help you strengthen your Data Engineering skills
+and prepare for technical interviews. 📌 Comment "PDF" to get the resource.
+---
+Top 10 DAX functions behind every Power BI report 📊 Swipe for simple examples you can copy. Save this for your
+next project 📌 Which DAX function confused you the most? Tell me below 👇
+---
+How does AI like Claude actually work? 🤖 It's not magic! 🧠 LLMs predict the next word, use tools, and follow
+loops to complete tasks. Brain + Tools + Loop = AI Agent ✨ As a data analyst, I use AI for data cleaning, SQL,
+and insights - but always double-check the results! 💡
+---
+Knowing how to use GenAI isn't the same as understanding how it works! 🚀 I've put together a 15-part GenAI
+Interview & Revision Guide covering LLMs, RAG, embeddings, chunking, token optimization, and GenAI architecture.
+📌 Build concepts, not just projects. Prepare smarter for your next GenAI interview! Comment "GENAI" to get the guide. 🔥
+---
+pip is the past. uv is the future. ⚡ pip: waiting. ⏳ uv: done. ⚡ One tool replaces pip, venv, pyenv and pipx.
+Swipe for the cheat sheet 👉
+---
+Statistics is one of the most important foundations for anyone learning Data Analytics, Data Science or Machine
+Learning. 📈 I'm sharing these notes to help you build your statistics fundamentals step by step - from descriptive
+statistics, mean, median, variance and standard deviation to probability, distributions, confidence intervals,
+hypothesis testing, ANOVA, correlation and regression. Don't just memorize formulas. Focus on understanding why
+and when to use each concept.
+---
+AI Agent interviews aren't about memorizing definitions - they're about understanding how the system works. 🤖
+From fundamentals -> tools -> multi-agent systems -> memory -> reliability -> production.
+---
+SQL interviews aren't about memorizing syntax. They're about practicing real problems. 💻
+Master these: Joins, GROUP BY, Subqueries, CASE WHEN, Window Functions. Practice more. Fear SQL less. 🔥
+---
+From Python & SQL to Spark, Airflow, Kafka, Cloud, dbt, Lakehouse, System Design & AI pipelines - this roadmap
+covers the complete Data Engineering journey. Perfect for beginners, career switchers, and professionals
+preparing for Data Engineering roles. 📌 Save this roadmap & check the link in bio 🖇️
 
 CONTENT STRATEGY (important, this is what drives reach):
 - The COVER stops the scroll. It promises a clear, COUNTABLE outcome tied to a job: "40 Python programs",
@@ -93,7 +146,9 @@ Numbers are allowed only when they count what the post actually contains (items,
 WEEKDAY_THEMES = {
     "Mon - SQL interview pack": dict(
         ctype="pack", fmt="Carousel",
-        desc="detailed explanation of each decided topic",
+        desc="A pack of 6-9 worked SQL problems a fresher gets asked (SELECT/WHERE, GROUP BY, INNER vs LEFT JOIN, "
+             "NULLs, duplicates, CASE WHEN, simple window functions). Each item: the question, a short query on tiny "
+             "sample data, and a plain-word answer.",
         patterns='"<N> SQL <things> that <outcome>" | "Don\'t sit in a SQL interview without these <N> <things>" | '
                  '"Your SQL course skipped this"'),
     "Tue - Excel & Power BI cheat sheet": dict(
@@ -134,7 +189,7 @@ WEEKDAY_THEMES = {
              "output to finish.",
         patterns='"<Tool> in <N> days, *job-ready*" | "Analyst to data scientist in <N> days. The exact order"'),
 }
-TEMPLATE_FOR_CTYPE = {"pack": "Interview Pack", "versus": "Explainer", "ai": "Explainer", "plan": "Plan"}
+TEMPLATE_FOR_CTYPE = {"pack": "Interview Pack", "versus": "Interview Pack", "ai": "Interview Pack", "plan": "Interview Pack"}
 # ==============================================================================
 
 
@@ -175,13 +230,19 @@ header[data-testid="stHeader"] {{ top:64px; }}
 
 
 # ---------------------------- LLM helpers ----------------------------
-def model_chain():
-    """Models come only from Streamlit Secrets. Order = priority (first is tried first).
-    Accepts a comma-separated string or a TOML list, under GEMINI_MODELS (or GEMINI_MODEL)."""
+def get_secret(name, default=""):
+    """Streamlit secrets first (secrets.toml or the Cloud Secrets box), then an environment variable."""
     try:
-        raw = st.secrets.get("GEMINI_MODELS") or st.secrets.get("GEMINI_MODEL") or ""
-    except Exception:  # no secrets file at all
-        raw = ""
+        val = st.secrets.get(name)
+    except Exception:  # no secrets.toml at all (e.g. running locally)
+        val = None
+    return val or os.environ.get(name, default)
+
+
+def model_chain():
+    """Models come from Secrets or environment variables. Order = priority (first is tried first).
+    Accepts a comma-separated string or a TOML list, under GEMINI_MODELS (or GEMINI_MODEL)."""
+    raw = get_secret("GEMINI_MODELS") or get_secret("GEMINI_MODEL") or ""
     if isinstance(raw, str):
         raw = raw.split(",")
     chain = []
@@ -191,7 +252,8 @@ def model_chain():
             chain.append(m)
     if not chain:
         raise RuntimeError(
-            'No Gemini model configured. Add this to Secrets: GEMINI_MODELS = "gemini-2.5-flash"'
+            'No Gemini model configured. Add GEMINI_MODELS = "gemini-2.5-flash" to .streamlit/secrets.toml '
+            'or run: export GEMINI_MODELS="gemini-2.5-flash"'
         )
     return chain
 
@@ -208,10 +270,14 @@ def _is_timeout(e: Exception) -> bool:
 
 
 def llm_json(system: str, user: str):
+    api_key = get_secret("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY not found. Add it to .streamlit/secrets.toml (next to app.py) "
+                           "or run: export GEMINI_API_KEY=\"your-key\" before starting Streamlit.")
     try:  # 100 s limit per request so the page can never spin forever
-        client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"], http_options=types.HttpOptions(timeout=100_000))
+        client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=100_000))
     except (AttributeError, TypeError):
-        client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+        client = genai.Client(api_key=api_key)
     cfg = types.GenerateContentConfig(
         system_instruction=system, response_mime_type="application/json",
         temperature=0.8, max_output_tokens=24000,  # headroom: thinking tokens count toward this limit
@@ -348,7 +414,7 @@ item_count: __COUNT__
     return user.replace("__PROFILE__", profile).replace("__TODAY__", f"{now_ist():%A, %d %B %Y}") \
         .replace("__THEME__", theme_name).replace("__DESC__", theme["desc"]).replace("__FORMAT__", fmt) \
         .replace("__USED__", json.dumps(used[-40:])).replace("__LEVEL_BLOCK__", LEVEL_BLOCK) \
-        .replace("__LEVEL__", level).replace("__PATTERNS__", theme["patterns"]).replace("__COUNT__", count_rule(theme, fmt))
+        .replace("__LEVEL__", level).replace("__PATTERNS__", theme["patterns"].replace("*", "")).replace("__COUNT__", count_rule(theme, fmt))
 
 
 def build_content_prompt(profile, theme, level, fmt):
@@ -374,13 +440,17 @@ LANGUAGE AND LEVEL: __LEVEL__ audience.
 - NO invented statistics, interview percentages, salaries or company claims. The only numbers allowed are counts of what
   the post actually contains (items, days, slides) or values from the sample data shown.
 
-COVER RULES (the cover is its own slide: huge text, almost no detail)
-- cover.title: max 7 words. It states the promise using ONE of these patterns: __PATTERNS__
-- Wrap 1-2 key words in *asterisks*; the app colours them. Example: "Don't face a *SQL round* without these 9".
-- Any number in the title MUST equal the number of items / phases / days you actually deliver.
-- cover.subtitle: max 12 words saying exactly what is inside. cover.badge: "" unless it is an N-day plan (then just the
-  number of days, e.g. "30").
-- ALL CAPS and numbers are fine on covers.
+COVER RULES (the cover is a text-only POSTER; huge words fill the whole frame)
+- cover.lines: 3 to 5 lines, TOTAL max 8 words, ALL CAPS, each line 1-3 words. Every line is auto-scaled to the full
+  width of the slide, so short lines come out giant. Long phrases make a weak cover.
+- Line styles: "big" = giant black words; "pill" = white words on a red rounded bar (use for the outcome or keyword, max 2);
+  "num" = a number in a red rounded box (ONLY when the post delivers that many items, and it MUST equal that count).
+- Map the chosen title pattern onto lines. Examples:
+  [{"t":"40","s":"num"},{"t":"PYTHON","s":"big"},{"t":"PROGRAMS","s":"pill"},{"t":"FOR DATA JOBS","s":"big"}]
+  [{"t":"DON'T FACE A","s":"big"},{"t":"SQL ROUND","s":"pill"},{"t":"WITHOUT THESE 9","s":"big"}]
+  [{"t":"SQL","s":"big"},{"t":"WINDOW","s":"pill"},{"t":"FUNCTIONS","s":"big"}]
+- cover.subtitle: max 10 words (used in the docx only, it is not drawn on the cover).
+- cover.badge: "" unless it is an N-day plan; then only the number of days, e.g. "30" (the app adds a "30 DAYS" box).
 
 TITLE RULES (post_title, the Instagram title)
 - Max 9 words, names the exact outcome, simple words. Good: "9 SQL Joins Questions Freshers Get Asked",
@@ -401,7 +471,7 @@ JSON schema (return exactly these keys):
 {
  "hooks": [3 alternative first lines],
  "work_scenario": str,                 // 2-3 concrete sentences: who asks what, why it matters
- "cover": {"title": str, "subtitle": str, "badge": str},
+ "cover": {"lines": [{"t": str, "s": "big"|"pill"|"num"}], "subtitle": str, "badge": str},
  __FIELDS__
  "gotchas": [3 strings, each: mistake -> how to avoid],
  "interview_angle": str,               // how this shows up in an interview + the follow-up to expect
@@ -416,7 +486,7 @@ JSON schema (return exactly these keys):
 }
 """
     return user.replace("__PROFILE__", profile).replace("__FORMAT__", fmt).replace("__CTYPE__", theme["ctype"]) \
-        .replace("__LEVEL__", level).replace("__PATTERNS__", theme["patterns"]) \
+        .replace("__LEVEL__", level).replace("__PATTERNS__", theme["patterns"].replace("*", "")) \
         .replace("__STRUCT__", struct).replace("__FIELDS__", fields)
 
 
@@ -469,6 +539,7 @@ def normalize_slide(sl, i=1):
                 before=str(sl.get("before", "") or ""), after=str(sl.get("after", "") or ""),
                 left_label=str(sl.get("left_label") or "BEFORE"), right_label=str(sl.get("right_label") or "AFTER"),
                 callout=str(sl.get("callout", "") or ""), badge=str(sl.get("badge", "") or ""),
+                lines=[dict(t=str(x.get("t", "")), s=str(x.get("s", "big"))) for x in (sl.get("lines") or []) if isinstance(x, dict)],
                 slide=sl.get("slide", i))
 
 
@@ -528,27 +599,58 @@ def split_long_code(slides, per_line=46):
     return out
 
 
+def lines_from_title(title):
+    """Fallback: turn an old-style title (with *highlight*) into poster lines."""
+    out = []
+    for part in re.findall(r"\*[^*]+\*|[^*]+", str(title or "")):
+        if part.startswith("*"):
+            out.append(dict(t=part.strip("*").strip(), s="pill"))
+        else:
+            words = part.split()
+            while words:
+                chunk = words[:3] if len(words) in (3, 5, 6) else words[:2]
+                out.append(dict(t=" ".join(chunk), s="big")); words = words[len(chunk):]
+    # never leave a tiny orphan line (it would be scaled huge): merge it into the previous line
+    merged = []
+    for l in out:
+        if merged and l["s"] == "big" and merged[-1]["s"] == "big" and len(l["t"]) <= 3:
+            merged[-1]["t"] += " " + l["t"]
+        else:
+            merged.append(l)
+    out = merged
+    if out and not any(l["s"] == "pill" for l in out) and len(out) > 1:
+        out[1]["s"] = "pill"
+    return out[:5]
+
+
 def finalize_content(topic, c, theme, fmt):
     """Normalise the model output and build the full slide list (cover + body + closing)."""
     if not isinstance(c, dict):
         raise ValueError("Gemini returned an unexpected response. Click Try again.")
     cov = c.get("cover") if isinstance(c.get("cover"), dict) else {}
-    title = str(cov.get("title") or c.get("post_title") or topic.get("topic", ""))
+    lines = [dict(t=str(x.get("t", "")).strip(), s=(x.get("s") if x.get("s") in ("big", "pill", "num") else "big"))
+             for x in (cov.get("lines") or []) if isinstance(x, dict) and str(x.get("t", "")).strip()]
+    if not lines:
+        lines = lines_from_title(cov.get("title") or c.get("post_title") or topic.get("topic", ""))
     items = c.get("items") or []
-    if theme["ctype"] == "pack" and items:  # the cover count must match what is inside
-        nums = re.findall(r"\d+", title)
-        if len(nums) == 1 and int(nums[0]) != len(items):
-            title = title.replace(nums[0], str(len(items)), 1)
-    cov = dict(title=title, subtitle=str(cov.get("subtitle", "")), badge=str(cov.get("badge", "")))
-    c["cover"] = cov
+    if theme["ctype"] == "pack" and items:  # the number on the cover must match what is inside
+        for l in lines:
+            nums = re.findall(r"\d+", l["t"]) if l["s"] == "num" else []
+            if len(nums) == 1 and int(nums[0]) != len(items):
+                l["t"] = l["t"].replace(nums[0], str(len(items)), 1)
+    days = re.sub(r"\D", "", str(cov.get("badge", "")))
+    if theme["ctype"] == "plan" and days and not any(l["s"] == "num" for l in lines):
+        lines.insert(0, dict(t=f"{days} DAYS", s="num"))
+    lines = lines[:5]
+    title = " ".join(l["t"] for l in lines)
+    c["cover"] = dict(lines=lines, title=title, subtitle=str(cov.get("subtitle", "")), badge=str(cov.get("badge", "")))
     c["cover_text"] = plain(title)
     slides = []
     if fmt == "Carousel":
         body = build_pack_slides(c) if items else [normalize_slide(s, i + 2) for i, s in enumerate(c.get("slides") or [])]
         if not body:
             raise ValueError("Gemini returned no slides. Click Try again.")
-        cover = normalize_slide(dict(layout="cover", title=title, subtitle=cov["subtitle"], badge=cov["badge"],
-                                     kicker=topic.get("pillar", "")), 1)
+        cover = normalize_slide(dict(layout="cover", lines=lines, title=title, kicker=topic.get("pillar", "")), 1)
         slides = [cover] + split_long_code(body) + [closing_slide(c)]
     elif fmt == "Reel" and not c.get("reel_script"):
         raise ValueError("Gemini returned no reel script. Click Try again.")
@@ -642,7 +744,7 @@ def font(kind: str, size: int):
 
 def clean(text: str) -> str:
     """Fonts have no emoji glyphs, so convert/remove them (keeps check/cross marks)."""
-    text = str(text).replace("\u27a1\ufe0f", "\u2192").replace("\u27a1", "\u2192")
+    text = str(text).replace("\u27a1\ufe0f", "->").replace("\u27a1", "->").replace("\u2192", "->")
     text = re.sub(r"(\d)\ufe0f?\u20e3", r"\1.", text)
     text = re.sub(r"[\U0001F000-\U0001FFFF\u2600-\u2712\u2719-\u27BF\u2B00-\u2BFF\uFE0F\u200d]", "", text)
     return re.sub(r"[ \t]+", " ", text).strip()
@@ -759,8 +861,13 @@ def draw_code(draw, code, th, x, y, w, h, start=40, min_size=28):
     flat = []
     for l in lines:  # hard-wrap anything still too long
         indent = len(l) - len(l.lstrip())
+        if indent > maxch // 2:
+            l, indent = l.lstrip(), 0
         while len(l) > maxch:
-            flat.append(l[:maxch]); l = " " * (indent + 2) + l[maxch:]
+            cut = l.rfind(" ", indent + 1, maxch)
+            if cut < indent + 6:
+                cut = maxch
+            flat.append(l[:cut].rstrip()); l = " " * (indent + 2) + l[cut:].lstrip()
         flat.append(l)
     panel_h = int(66 + len(flat) * size * 1.32 + pad)
     draw.rounded_rectangle([x, y, x + w, y + panel_h], radius=28, fill=th["code_bg"])
@@ -895,30 +1002,69 @@ def draw_compare(d, sl, th, x, y, w, h):
     return y + h
 
 
+def _ink(d, text, f, sw=0):
+    l, t, r, b = d.textbbox((0, 0), text, font=f, anchor="la", stroke_width=sw)
+    return l, t, r - l, b - t
+
+
+def _fit_size(d, text, kind, target_w, max_h, fallback):
+    """Font size at which this line fills target_w (capped by max_h)."""
+    _, _, w, h = _ink(d, text, font(kind, 100), 2 if fallback else 0)
+    if w <= 0 or h <= 0:
+        return 40
+    return max(24, int(100 * min(target_w / w, max_h / h)))
+
+
 def render_cover(d, sl, th, cw):
-    """Cover = huge promise text. No cards, no callout."""
-    badge = clean(plain(sl.get("badge", "")))
-    top, area_h = 170, 800
-    f, lines, size = fit_rich(d, sl["title"], th["title_font"], cw, area_h, th["cover_max"], 64,
-                              th["cover_lh"], upper=th["cover_caps"])
-    lh = size * th["cover_lh"]
-    block = len(lines) * lh
-    y = top + max(0, (area_h - block) / 2)
-    d.rounded_rectangle([M, y - 44, M + 130, y - 30], radius=7, fill=th["accent"])
-    y = draw_rich(d, lines, f, M, y, lh, th["title_color"], th["hl"])
-    sub = clean(plain(sl["subtitle"]))
-    if sub:
-        sw = cw - (200 if badge else 0)
-        fb, bl, bs = fit_text(d, sub, "reg", sw, 140, 36, 26, 1.35)
-        y += 26
-        for l in bl:
-            d.text((M, y), l, font=fb, fill=th["muted"]); y += bs * 1.35
-    if badge:
-        r = 82
-        cx, cy = W - M - r, H - 235
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=th["accent"])
-        fg = (20, 20, 30) if lum(th["accent"]) > 140 else (255, 255, 255)
-        d.text((cx, cy), badge[:5], font=font("bold", 64 if len(badge) <= 2 else 44), fill=fg, anchor="mm")
+    """Poster cover: 3-5 stacked lines, each scaled to fill the width. 'pill' = white on a rounded bar."""
+    lines = sl.get("lines") or lines_from_title(sl.get("title", ""))
+    rows = [(clean(plain(l["t"])).upper(), l.get("s", "big")) for l in lines if str(l.get("t", "")).strip()][:5]
+    if not rows:
+        return
+    kind = "display"
+    fallback = _font_path(kind)[1]  # no condensed font installed -> embolden the fallback with a stroke
+    pill_col = th["accent"]
+    pill_fg = (20, 20, 30) if lum(pill_col) > 150 else (255, 255, 255)
+    top, budget, gap = 150, H - 300, 28
+    gaps = gap * (len(rows) - 1)
+
+    def layout(scale):
+        items, total = [], gaps
+        for text, style in rows:
+            if style == "pill":
+                size = _fit_size(d, text, kind, (cw - 90) * 0.98, 190, fallback)
+            elif style == "num":
+                size = _fit_size(d, text, kind, 400, 250, fallback)
+            else:
+                size = _fit_size(d, text, kind, cw * 0.98, 330 if len(text) > 3 else 230, fallback)
+            size = max(24, int(size * scale))
+            sw = max(1, size // 40) if fallback else 0
+            f = font(kind, size)
+            l, t, w, h = _ink(d, text, f, sw)
+            bh = h + int(size * 0.42) if style == "pill" else (h + int(size * 0.34) if style == "num" else h)
+            items.append((text, style, f, sw, l, t, w, h, bh, size))
+            total += bh
+        return items, total
+
+    items, total = layout(1.0)
+    if total > budget:
+        items, total = layout((budget - gaps) / (total - gaps))
+    y = top + max(0, (budget - total) / 2)
+    for text, style, f, sw, l, t, w, h, bh, size in items:
+        if style in ("pill", "num"):
+            bw = cw if style == "pill" else w + int(size * 0.7)
+            x0 = M if style == "pill" else (W - bw) / 2
+            d.rounded_rectangle([x0, y, x0 + bw, y + bh], radius=int(bh * 0.28), fill=pill_col)
+            d.text(((W - w) / 2 - l, y + (bh - h) / 2 - t), text, font=f, fill=pill_fg,
+                   stroke_width=sw, stroke_fill=pill_fg)
+        else:
+            d.text(((W - w) / 2 - l, y - t), text, font=f, fill=th["text"], stroke_width=sw, stroke_fill=th["text"])
+        y += bh + gap
+
+
+def draw_arrow(d, x_right, y_mid, color):
+    d.line([(x_right - 42, y_mid), (x_right - 6, y_mid)], fill=color, width=4)
+    d.polygon([(x_right, y_mid), (x_right - 15, y_mid - 12), (x_right - 15, y_mid + 12)], fill=color)
 
 
 def render_slide(sl, idx, total, th):
@@ -929,9 +1075,11 @@ def render_slide(sl, idx, total, th):
     d.text((M, 64), HANDLE, font=font("bold", 30), fill=th["accent"])
     pg = f"{idx}/{total}"
     d.text((W - M - d.textlength(pg, font=font("reg", 30)), 64), pg, font=font("reg", 30), fill=th["muted"])
-    foot = "Swipe  \u2192" if idx < total else "Save \u2022 Share \u2022 Follow"
+    foot = "Swipe" if idx < total else "Save  |  Share  |  Follow"
     ff = font("bold", 30)
-    d.text((W - M - d.textlength(foot, font=ff), H - 88), foot, font=ff, fill=th["muted"])
+    d.text((W - M - d.textlength(foot, font=ff) - (58 if idx < total else 0), H - 88), foot, font=ff, fill=th["muted"])
+    if idx < total:
+        draw_arrow(d, W - M, H - 88 + 22, th["muted"])
     d.text((M, H - 86), "DATA ANALYTICS", font=font("reg", 26), fill=th["muted"])
 
     if sl["layout"] == "cover":
@@ -985,8 +1133,8 @@ def make_images(topic, c, template_name):
             out.append((f"slide_{i:02d}.png", render_slide(sl, i, n, th)))
     else:  # Reel / single image -> cover thumbnail
         cov = c.get("cover") or {}
-        cover = normalize_slide(dict(layout="cover", title=cov.get("title") or c.get("cover_text") or topic.get("topic", ""),
-                                     subtitle=cov.get("subtitle", ""), badge=cov.get("badge", "")), 1)
+        cover = normalize_slide(dict(layout="cover", lines=cov.get("lines"),
+                                     title=cov.get("title") or c.get("cover_text") or topic.get("topic", "")), 1)
         out.append(("cover.png", render_slide(cover, 1, 1, th)))
     files = []
     for name, im in out:
@@ -1032,8 +1180,10 @@ def build_docx(topic, c) -> bytes:
     d.add_paragraph(c.get("post_title") or topic.get("topic", "")).runs[0].bold = True
     d.add_heading("Cover (slide 1)", 1)
     cov = c.get("cover") or {}
-    for k in ("title", "subtitle", "badge"):
-        p = d.add_paragraph(); p.add_run(k.title() + ": ").bold = True; p.add_run(plain(cov.get(k, "")))
+    for l in cov.get("lines", []):
+        p = d.add_paragraph(); p.add_run(l.get("s", "big").upper() + ": ").bold = True; p.add_run(plain(l.get("t", "")))
+    if cov.get("subtitle"):
+        p = d.add_paragraph(); p.add_run("Subtitle: ").bold = True; p.add_run(plain(cov["subtitle"]))
     d.add_heading("Topic", 1)
     d.add_paragraph(topic.get("topic", "")).runs[0].bold = True
     for k in ("pillar", "format", "angle", "why_today", "target_pain_point"):

@@ -47,10 +47,10 @@ def now_ist() -> dt.datetime:
 DEFAULT_PROFILE = """
 Name: Shubhanshi | Handle: @analyst_shubhi | ~70k followers | Data Analyst based in Hyderabad
 Mission: help people bridge the gap between learning and getting hired in data.
-Audience: aspiring and junior data analysts / data engineers, career switchers, freshers, interview-preppers.
-AUDIENCE LEVEL: BEGINNER. Most followers are students, freshers and career switchers in their first months of
-learning. Topics must be basic, practical and everyday. Never advanced theory.
-Topics she covers: SQL, Power BI/DAX, Excel, Python (pip/uv), statistics, data engineering (Spark, Airflow,
+Audience: aspiring and junior data analysts/data engineers, career switchers, freshers, interview-preppers.
+AUDIENCE LEVEL: Intermediate. Most followers are entry-level job holders, freshers, and career switchers in their first months of
+learning. Topics must be basic, practical, and everyday. Never advanced theory.
+Topics she covers: SQL(all topics), Power BI/DAX, Excel, Python (pip/uv), statistics, data engineering (Spark, Airflow,
 Kafka, dbt, Delta Lake, lakehouse), GenAI / LLMs / AI agents / Claude workflows for analysts, interview prep, roadmaps.
 
 VOICE (learned from her real captions):
@@ -70,59 +70,6 @@ CAPTION PATTERNS SHE USES:
 3. Challenge post: broken SQL query -> "Can you find the bug?" -> first correct answer gets a pin + shoutout.
 4. Tool/cheat-sheet carousels: "Swipe for the cheat sheet 👉".
 5. Short hashtag set (3-6) like #SQL #LearnSQL #dataengineering, or none.
-
-HER REAL CAPTIONS (study the structure, density and tone):
----
-Stop copy-pasting data into chat. 🚀 Connect Claude to the tools you already use: Excel, Chrome, Drive,
-BigQuery, Snowflake, Databricks, Amplitude, Slack. Which one are you connecting first? 👇
-Save 🔖 and follow @analyst_shubhi for more data + AI tips.
----
-This query runs with no error... but gives NO output! 😳 Can you find the bug? 🔍 Comment your answer below 👇
-First correct answer gets a pin and a shoutout in my next video! 🔥 Follow for daily SQL tips for beginners 💻
-#SQL #LearnSQL #SQLForBeginners #Freshers #CodingChallenge
----
-The Data Engineering Stack: 5 layers, 19 tools, explained simply! Swipe to see what each tool does, a beginner
-stack you can start with, and 8 terms to say in an interview. 📌 Save this and share it with a friend learning
-data engineering. Which layer do you want me to explain deeper? Tell me below 👇
----
-Want to become a Data Engineer? Here is your roadmap! Swipe for 7 stages with what to study, the tools, a mini
-project for each stage, and how long it takes (about 10 to 13 months at 12 hours a week).
-📌 Save this and share it with a friend who is starting in data. Which stage are you on right now? Tell me below 👇
----
-Working with Delta Lake in production? These 10 real-world scenarios are a must-know! 🔥 From duplicate records,
-slow MERGE operations, schema evolution, and concurrent writes to CDC, Time Travel, OPTIMIZE vs VACUUM, and more.
-This PDF covers practical troubleshooting scenarios that can help you strengthen your Data Engineering skills
-and prepare for technical interviews. 📌 Comment "PDF" to get the resource.
----
-Top 10 DAX functions behind every Power BI report 📊 Swipe for simple examples you can copy. Save this for your
-next project 📌 Which DAX function confused you the most? Tell me below 👇
----
-How does AI like Claude actually work? 🤖 It's not magic! 🧠 LLMs predict the next word, use tools, and follow
-loops to complete tasks. Brain + Tools + Loop = AI Agent ✨ As a data analyst, I use AI for data cleaning, SQL,
-and insights - but always double-check the results! 💡
----
-Knowing how to use GenAI isn't the same as understanding how it works! 🚀 I've put together a 15-part GenAI
-Interview & Revision Guide covering LLMs, RAG, embeddings, chunking, token optimization, and GenAI architecture.
-📌 Build concepts, not just projects. Prepare smarter for your next GenAI interview! Comment "GENAI" to get the guide. 🔥
----
-pip is the past. uv is the future. ⚡ pip: waiting. ⏳ uv: done. ⚡ One tool replaces pip, venv, pyenv and pipx.
-Swipe for the cheat sheet 👉
----
-Statistics is one of the most important foundations for anyone learning Data Analytics, Data Science or Machine
-Learning. 📈 I'm sharing these notes to help you build your statistics fundamentals step by step - from descriptive
-statistics, mean, median, variance and standard deviation to probability, distributions, confidence intervals,
-hypothesis testing, ANOVA, correlation and regression. Don't just memorize formulas. Focus on understanding why
-and when to use each concept.
----
-AI Agent interviews aren't about memorizing definitions - they're about understanding how the system works. 🤖
-From fundamentals -> tools -> multi-agent systems -> memory -> reliability -> production.
----
-SQL interviews aren't about memorizing syntax. They're about practicing real problems. 💻
-Master these: Joins, GROUP BY, Subqueries, CASE WHEN, Window Functions. Practice more. Fear SQL less. 🔥
----
-From Python & SQL to Spark, Airflow, Kafka, Cloud, dbt, Lakehouse, System Design & AI pipelines - this roadmap
-covers the complete Data Engineering journey. Perfect for beginners, career switchers, and professionals
-preparing for Data Engineering roles. 📌 Save this roadmap & check the link in bio 🖇️
 
 CONTENT STRATEGY (important, this is what drives reach):
 - The COVER stops the scroll. It promises a clear, COUNTABLE outcome tied to a job: "40 Python programs",
@@ -146,11 +93,9 @@ Numbers are allowed only when they count what the post actually contains (items,
 WEEKDAY_THEMES = {
     "Mon - SQL interview pack": dict(
         ctype="pack", fmt="Carousel",
-        desc="A pack of 6-9 worked SQL problems a fresher gets asked (SELECT/WHERE, GROUP BY, INNER vs LEFT JOIN, "
-             "NULLs, duplicates, CASE WHEN, simple window functions). Each item: the question, a short query on tiny "
-             "sample data, and a plain-word answer.",
-        patterns='"<N> SQL <things> that <outcome>" | "Don\'t sit in a SQL interview without these <N> <things>" | '
-                 '"Your SQL course skipped this"'),
+        desc="detailed explanation of each decided topic"
+        # patterns='"<N> SQL <things> that <outcome>" | "Don\'t sit in a SQL interview without these <N> <things>" | '
+        #          '"Your SQL course skipped this"'),
     "Tue - Excel & Power BI cheat sheet": dict(
         ctype="pack", fmt="Carousel",
         desc="A cheat-sheet pack of 6-9 Excel formulas, shortcuts or basic DAX measures analysts use every week. "

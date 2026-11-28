@@ -92,8 +92,8 @@ Numbers are allowed only when they count what the post actually contains (items,
 WEEKDAY_THEMES = {
     "Mon - SQL interview pack": dict(
         ctype="pack", fmt="Carousel",
-        desc='A pack of 12 or 18 SQL concept cards . Each card: the concept name, an everyday analogy (class register, cricket scores, food orders) and a tiny code chip that runs.',
-        patterns='"<N> SQL <things> that <outcome>" | "How I would explain this to a 6 year old about these <N> <things>" |.'
+        desc='Explain SQL Topics with visuals and diagrams if needed. Each card: the concept name, crisp explanation, an everyday analogy with a query snippet (if possible), and ensure it is clear and technical stuff is not left out ',
+        patterns='"<N> SQL <things> that <outcome>" | "How I would explain this to a 6-year-old about these <N> <things>" |.'
                  '"Your course skipped this"'),
     "Tue - Excel & Power BI cheat sheet": dict(
         ctype="pack", fmt="Carousel",

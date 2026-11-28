@@ -71,6 +71,59 @@ CAPTION PATTERNS SHE USES:
 4. Tool/cheat-sheet carousels: "Swipe for the cheat sheet 👉".
 5. Short hashtag set (3-6) like #SQL #LearnSQL #dataengineering, or none.
 
+HER REAL CAPTIONS (study the structure, density and tone):
+---
+Stop copy-pasting data into chat. 🚀 Connect Claude to the tools you already use: Excel, Chrome, Drive,
+BigQuery, Snowflake, Databricks, Amplitude, Slack. Which one are you connecting first? 👇
+Save 🔖 and follow @analyst_shubhi for more data + AI tips.
+---
+This query runs with no error... but gives NO output! 😳 Can you find the bug? 🔍 Comment your answer below 👇
+First correct answer gets a pin and a shoutout in my next video! 🔥 Follow for daily SQL tips for beginners 💻
+#SQL #LearnSQL #SQLForBeginners #Freshers #CodingChallenge
+---
+The Data Engineering Stack: 5 layers, 19 tools, explained simply! Swipe to see what each tool does, a beginner
+stack you can start with, and 8 terms to say in an interview. 📌 Save this and share it with a friend learning
+data engineering. Which layer do you want me to explain deeper? Tell me below 👇
+---
+Want to become a Data Engineer? Here is your roadmap! Swipe for 7 stages with what to study, the tools, a mini
+project for each stage, and how long it takes (about 10 to 13 months at 12 hours a week).
+📌 Save this and share it with a friend who is starting in data. Which stage are you on right now? Tell me below 👇
+---
+Working with Delta Lake in production? These 10 real-world scenarios are a must-know! 🔥 From duplicate records,
+slow MERGE operations, schema evolution, and concurrent writes to CDC, Time Travel, OPTIMIZE vs VACUUM, and more.
+This PDF covers practical troubleshooting scenarios that can help you strengthen your Data Engineering skills
+and prepare for technical interviews. 📌 Comment "PDF" to get the resource.
+---
+Top 10 DAX functions behind every Power BI report 📊 Swipe for simple examples you can copy. Save this for your
+next project 📌 Which DAX function confused you the most? Tell me below 👇
+---
+How does AI like Claude actually work? 🤖 It's not magic! 🧠 LLMs predict the next word, use tools, and follow
+loops to complete tasks. Brain + Tools + Loop = AI Agent ✨ As a data analyst, I use AI for data cleaning, SQL,
+and insights - but always double-check the results! 💡
+---
+Knowing how to use GenAI isn't the same as understanding how it works! 🚀 I've put together a 15-part GenAI
+Interview & Revision Guide covering LLMs, RAG, embeddings, chunking, token optimization, and GenAI architecture.
+📌 Build concepts, not just projects. Prepare smarter for your next GenAI interview! Comment "GENAI" to get the guide. 🔥
+---
+pip is the past. uv is the future. ⚡ pip: waiting. ⏳ uv: done. ⚡ One tool replaces pip, venv, pyenv and pipx.
+Swipe for the cheat sheet 👉
+---
+Statistics is one of the most important foundations for anyone learning Data Analytics, Data Science or Machine
+Learning. 📈 I'm sharing these notes to help you build your statistics fundamentals step by step - from descriptive
+statistics, mean, median, variance and standard deviation to probability, distributions, confidence intervals,
+hypothesis testing, ANOVA, correlation and regression. Don't just memorize formulas. Focus on understanding why
+and when to use each concept.
+---
+AI Agent interviews aren't about memorizing definitions - they're about understanding how the system works. 🤖
+From fundamentals -> tools -> multi-agent systems -> memory -> reliability -> production.
+---
+SQL interviews aren't about memorizing syntax. They're about practicing real problems. 💻
+Master these: Joins, GROUP BY, Subqueries, CASE WHEN, Window Functions. Practice more. Fear SQL less. 🔥
+---
+From Python & SQL to Spark, Airflow, Kafka, Cloud, dbt, Lakehouse, System Design & AI pipelines - this roadmap
+covers the complete Data Engineering journey. Perfect for beginners, career switchers, and professionals
+preparing for Data Engineering roles. 📌 Save this roadmap & check the link in bio 🖇️
+
 CONTENT STRATEGY (important, this is what drives reach):
 - The COVER stops the scroll. It promises a clear, COUNTABLE outcome tied to a job: "40 Python programs",
   "Don't sit in a SQL interview without these 9", "Excel vs Power BI". Short, bold, specific.
@@ -79,6 +132,7 @@ CONTENT STRATEGY (important, this is what drives reach):
 - Audience is mostly Indian freshers and career switchers preparing for interviews. Everyday examples:
   food delivery orders, student marks, shop sales, cricket / IPL scores.
 - Every post is reusable reference material people will SAVE and SEND to a friend.
+- Slides are DENSE: 6 concept cards per slide (name, everyday analogy, tiny code), so every swipe feels packed with value.
 
 AVOID: invented statistics, salary numbers, "X% of interviews" claims, tool bashing, get-rich-quick tone.
 Numbers are allowed only when they count what the post actually contains (items, days, slides).
@@ -91,17 +145,14 @@ Numbers are allowed only when they count what the post actually contains (items,
 #   plan    -> roadmap / N-day plan
 # fmt is the default format; the UI can override it.
 WEEKDAY_THEMES = {
-    "Mon - SQL Subject topics": dict(
+    "Mon - SQL interview pack": dict(
         ctype="pack", fmt="Carousel",
-        desc="A pack of 6-9 worked SQL topics a fresher gets asked (SELECT/WHERE, GROUP BY, INNER vs LEFT JOIN, "
-             "NULLs, duplicates, CASE WHEN, simple window functions and etc etc). Each item: the question, a short query on tiny "
-             "sample data, and a plain-word answer.",
+        desc='A pack of 12 or 18 SQL concept cards for freshers (SELECT/WHERE, GROUP BY, INNER vs LEFT JOIN, NULLs, duplicates, CASE WHEN, simple window functions). Each card: the concept name, an everyday analogy (class register, cricket scores, food orders) and a tiny code chip that runs.',
         patterns='"<N> SQL <things> that <outcome>" | "Don\'t sit in a SQL interview without these <N> <things>" | '
                  '"Your SQL course skipped this"'),
     "Tue - Excel & Power BI cheat sheet": dict(
         ctype="pack", fmt="Carousel",
-        desc="A cheat-sheet pack of 6-9 Excel formulas, shortcuts or basic DAX measures analysts use every week. "
-             "Each item: what job it does, the exact formula, a one-line example.",
+        desc='A cheat-sheet pack of 12 or 18 cards: Excel formulas, shortcuts or basic DAX measures analysts use every week. Each card: the name, a one-line everyday analogy, and the exact formula as the code chip.',
         patterns='"<N> Excel formulas that <outcome>" | "<N> DAX measures every Power BI job uses" | '
                  '"Stop doing <slow thing>. Use these <N>"'),
     "Wed - Data Analyst vs ...": dict(
@@ -112,9 +163,7 @@ WEEKDAY_THEMES = {
         patterns='"Data Analyst vs <Role>" | "Data Analyst vs <Role>: *which one* fits you?"'),
     "Thu - Python & pandas pack": dict(
         ctype="pack", fmt="Carousel",
-        desc="A pack of 6-9 beginner Python or pandas programs / one-liners analysts really write (load a CSV, "
-             "filter rows, groupby, handle missing values, merge, sort). Each item: the task, 3-4 lines of code, "
-             "and what it prints.",
+        desc='A pack of 12 or 18 beginner pandas / Python cards (load a CSV, head, filter rows, groupby, missing values, merge, sort). Each card: the function name, an everyday analogy (class register, shop bills) and a 1-3 line code chip.',
         patterns='"<N> pandas lines you\'ll write in every analysis" | "Don\'t face a Python round without these <N> '
                  'programs" | "<N> Python programs to get into data jobs"'),
     "Fri - AI for analysts (face reel)": dict(
@@ -125,8 +174,7 @@ WEEKDAY_THEMES = {
                  '"If I had <time> for <task>..."'),
     "Sat - Interview Q&A pack": dict(
         ctype="pack", fmt="Carousel",
-        desc="A pack of 6-9 common fresher interview questions on statistics, analytics basics, Excel or SQL "
-             "concepts, each with a simple strong answer and the usual mistake. Mostly no code.",
+        desc='A pack of 12 or 18 common fresher interview questions on statistics, analytics basics, Excel or SQL concepts. Each card: the question in 3-6 words, a plain-word model answer, and a tiny example if useful.',
         patterns='"Don\'t sit in a data analyst interview without these <N> answers" | '
                  '"<N> interview questions that feel easy until you answer them"'),
     "Sun - Roadmap / N-day plan": dict(
@@ -279,18 +327,23 @@ SLIDE_RULES = """SLIDE FIELD RULES
 - Do NOT return a cover slide or a closing slide. The app adds both."""
 
 STRUCT = {
-    "pack": """STRUCTURE (Carousel pack). The app builds the slides from "items": cover + one slide per item + a closing slide.
-Do NOT return "slides".
-- "item_label": one word: QUESTION, PROBLEM, FORMULA, PROGRAM or MEASURE.
-- "items": exactly item_count entries (from the topic plan), easiest first, each a DIFFERENT idea.
-  The number on the cover MUST equal the number of items.
-  Each item: {"q": str, "code": str, "answer": [str, str], "tip": str}
-    q: the interview question or task, max 14 words, plain words.
-    code: a short snippet, formula or tiny sample table. Max 4 lines, each max 34 characters, real line breaks.
-          "" if code adds nothing. It must run as written on tiny sample data.
-    answer: 2 or 3 strings, each "Bold lead (2-4 words): one crisp explanation (max 14 words)".
-    tip: the one-line takeaway or common mistake, max 12 words.
-- A fresher must be able to read an item in about 10 seconds. No paragraphs.""",
+    "pack": """STRUCTURE (Carousel pack of concept CARDS). The app builds the slides from "items": cover + one dense slide per
+6 cards + a closing slide. Do NOT return "slides".
+- "item_label": one word: CONCEPT, FORMULA, FUNCTION, QUESTION or PROGRAM.
+- "deck_title": the heading of the card slides, max 4 words, with ONE word in *asterisks* (it gets a yellow marker),
+  e.g. "*pandas* for beginners" or "*SQL joins* made simple". The app adds "(1/2)" itself.
+- "hero_icon": ONE emoji that represents the topic (shown in a sticker top-right).
+- "items": exactly item_count cards (from the topic plan), easiest first, each a DIFFERENT idea. The number on the cover
+  MUST equal the number of items.
+  Each item: {"name": str, "analogy": str, "code": str, "icon": str, "tip": str}
+    name: the term, function or short question, max 5 words ("INNER JOIN", "df.head()", "Mean vs median").
+    analogy: ONE everyday comparison or plain-word explanation, max 22 words, using school / cricket / shop / food
+             situations ("The class register. Each row is one kid, each column is one detail."). It must not be misleading.
+             For interview-question cards, this is the model answer in plain words.
+    code: a tiny snippet or formula, max 3 lines, each max 26 characters, real line breaks, runs as written. "" if none.
+    icon: ONE emoji that matches the card (use a different one per card).
+    tip: one line (max 12 words) with the common mistake. It is NOT drawn on the slide; it goes into the PDF resource.
+- A fresher must understand each card in about 8 seconds. No paragraphs.""",
     "versus": """STRUCTURE (Carousel, "X vs Y" comparison). Return "slides": exactly 6 slides in this order:
  1 points, kicker THE SHORT ANSWER: one line per role on what each is paid to figure out, plus when to pick which.
  2 compare, kicker DAY-TO-DAY: left_label and right_label = the two role names; a typical day for each.
@@ -330,7 +383,7 @@ CONTENT_FIELDS = {
 def count_rule(theme, fmt):
     if fmt == "Reel":
         return "0"
-    return {"pack": "an integer from 6 to 9: how many items the post delivers (the cover will promise exactly this number)",
+    return {"pack": "12 or 18 (default 12): the number of concept cards, 6 per slide; the cover will promise exactly this number",
             "plan": "an integer from 5 to 7: the number of phases", }.get(theme["ctype"], "0")
 
 
@@ -474,7 +527,7 @@ def normalize_slide(sl, i=1):
         layout = "code" if sl.get("type") == "code" else ("cover" if i == 1 else "points")
     if layout == "cards":
         layout = "points"
-    if layout not in ("cover", "points", "code", "compare", "qa"):
+    if layout not in ("cover", "points", "code", "compare", "qa", "grid"):
         layout = "points"
     points = [str(p) for p in (sl.get("points") or []) if str(p).strip()]
     code = sl.get("code") or (sl.get("body") if layout == "code" else "") or ""
@@ -487,11 +540,27 @@ def normalize_slide(sl, i=1):
                 left_label=str(sl.get("left_label") or "BEFORE"), right_label=str(sl.get("right_label") or "AFTER"),
                 callout=str(sl.get("callout", "") or ""), badge=str(sl.get("badge", "") or ""),
                 lines=[dict(t=str(x.get("t", "")), s=str(x.get("s", "big"))) for x in (sl.get("lines") or []) if isinstance(x, dict)],
+                hero=str(sl.get("hero", "") or "").strip(),
+                cards=[dict(name=str(x.get("name") or x.get("q") or ""), analogy=str(x.get("analogy") or ""),
+                            code=str(x.get("code") or ""), icon=str(x.get("icon") or "").strip())
+                       for x in (sl.get("cards") or []) if isinstance(x, dict)],
                 slide=sl.get("slide", i))
 
 
 def build_pack_slides(c):
-    items = [it for it in (c.get("items") or []) if isinstance(it, dict) and it.get("q")]
+    items = [it for it in (c.get("items") or []) if isinstance(it, dict) and (it.get("q") or it.get("name"))]
+    if items and all(it.get("analogy") for it in items):  # dense concept-card slides, 6 cards each
+        n = len(items)
+        g = max(1, math.ceil(n / 6))
+        base, extra = divmod(n, g)
+        deck = str(c.get("deck_title") or c.get("post_title") or "Cheat sheet")
+        out, k = [], 0
+        for gi in range(g):
+            m = base + (1 if gi < extra else 0)
+            chunk, k = items[k:k + m], k + m
+            title = deck + (f" ({gi + 1}/{g})" if g > 1 else "")
+            out.append(normalize_slide(dict(layout="grid", title=title, hero=c.get("hero_icon", ""), cards=chunk), gi + 2))
+        return out
     label = re.sub(r"[^A-Za-z ]", "", str(c.get("item_label") or "QUESTION")).upper().strip() or "QUESTION"
     n = len(items)
     out = []
@@ -499,7 +568,7 @@ def build_pack_slides(c):
         ans = it.get("answer") or []
         if isinstance(ans, str):
             ans = [ans]
-        out.append(normalize_slide(dict(layout="qa", kicker=f"{label} {i} OF {n}", title=it.get("q", ""),
+        out.append(normalize_slide(dict(layout="qa", kicker=f"{label} {i} OF {n}", title=it.get("q") or it.get("name", ""),
                                         code=it.get("code", ""), points=ans, callout=it.get("tip", "")), i + 1))
     return out
 
@@ -645,9 +714,11 @@ FONT_FILES = {
     "reg": ["Poppins-Regular.ttf", "Montserrat-Regular.ttf"],
     "mono": ["JetBrainsMono-Regular.ttf", "RobotoMono-Regular.ttf"],
     "monob": ["JetBrainsMono-Bold.ttf", "RobotoMono-Bold.ttf"],
+    "hand": ["Kalam-Regular.ttf", "PatrickHand-Regular.ttf", "Caveat-Regular.ttf"],
 }
 FALLBACK_FONT = {"display": "DejaVuSans-Bold.ttf", "serif": "DejaVuSerif-Bold.ttf", "bold": "DejaVuSans-Bold.ttf",
-                 "reg": "DejaVuSans.ttf", "mono": "DejaVuSansMono.ttf", "monob": "DejaVuSansMono-Bold.ttf"}
+                 "reg": "DejaVuSans.ttf", "mono": "DejaVuSansMono.ttf", "monob": "DejaVuSansMono-Bold.ttf",
+                 "hand": "DejaVuSans.ttf"}
 
 
 def _font_dirs():
@@ -687,6 +758,52 @@ def font(kind: str, size: int):
         return ImageFont.truetype(_font_path(kind)[0], size)
     except OSError:
         return ImageFont.load_default(size)  # Pillow >= 10.1 scalable fallback
+
+
+def _emoji_candidates():
+    c = []
+    for d in _font_dirs():
+        c += [(d / "NotoColorEmoji.ttf", 109), (d / "NotoColorEmoji-Regular.ttf", 109)]
+    c += [(Path("/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"), 109),
+          (Path("/usr/share/fonts/noto/NotoColorEmoji.ttf"), 109),
+          (Path("/usr/share/fonts/truetype/noto-color-emoji/NotoColorEmoji.ttf"), 109),
+          (Path("/System/Library/Fonts/Apple Color Emoji.ttc"), 160)]  # macOS
+    return c
+
+
+@lru_cache(maxsize=None)
+def _emoji_font():
+    for path, size in _emoji_candidates():
+        if path.exists():
+            try:
+                return ImageFont.truetype(str(path), size)
+            except OSError:
+                continue
+    return None
+
+
+def emoji_available() -> bool:
+    return _emoji_font() is not None
+
+
+@lru_cache(maxsize=512)
+def emoji_image(ch, px):
+    """Colour emoji as an RGBA image about px pixels wide, or None when no emoji font is installed."""
+    f = _emoji_font()
+    ch = (str(ch or "").strip().split() or [""])[0]
+    if f is None or not ch:
+        return None
+    try:
+        tmp = Image.new("RGBA", (300, 300), (0, 0, 0, 0))
+        ImageDraw.Draw(tmp).text((20, 20), ch, font=f, embedded_color=True)
+        box = tmp.getbbox()
+        if not box:
+            return None
+        im = tmp.crop(box)
+        im.thumbnail((px, px), Image.LANCZOS)
+        return im
+    except Exception:
+        return None
 
 
 def clean(text: str) -> str:
@@ -1032,6 +1149,9 @@ def render_slide(sl, idx, total, th):
     if sl["layout"] == "cover":
         render_cover(d, sl, th, cw)
         return img
+    if sl["layout"] == "grid":
+        render_grid(img, d, sl, th, cw)
+        return img
 
     bottom = H - 125
     if sl["callout"]:
@@ -1068,6 +1188,159 @@ def render_slide(sl, idx, total, th):
     else:
         draw_points(d, sl["points"], th, M, y, cw, area, 50, "num")
     return img
+
+
+CARD_COLORS = [(253, 226, 190), (200, 235, 208), (214, 224, 252), (250, 205, 224), (252, 243, 170), (226, 212, 247)]
+INK = (28, 28, 32)
+
+
+def draw_marker_title(d, lines, f, x, y, line_h, size, color):
+    """Title where *highlighted* words sit on a yellow marker strip."""
+    sp = d.textlength(" ", font=f)
+    for ln in lines:
+        cx = x
+        for i, ch in enumerate(ln):
+            w = sum(d.textlength(t, font=f) for t, _ in ch)
+            hl = any(h for _, h in ch)
+            if hl:
+                nxt = i + 1 < len(ln) and any(h for _, h in ln[i + 1])
+                d.rounded_rectangle([cx - 12, y + size * 0.14, cx + w + 12 + (sp if nxt else 0), y + size * 1.04],
+                                    radius=12, fill=(253, 214, 99))
+            sx = cx
+            for t, h in ch:
+                d.text((sx, y), t, font=f, fill=INK if h else color)
+                sx += d.textlength(t, font=f)
+            cx += w + sp
+        y += line_h
+    return y
+
+
+def _wrap_code(code, maxch):
+    out = []
+    for l in code.replace("\t", "    ").strip("\n").split("\n"):
+        indent = len(l) - len(l.lstrip())
+        if indent > maxch // 2:
+            l, indent = l.lstrip(), 0
+        while len(l) > maxch:
+            cut = l.rfind(" ", indent + 1, maxch)
+            if cut < indent + 4:
+                cut = maxch
+            out.append(l[:cut].rstrip()); l = " " * (indent + 2) + l[cut:].lstrip()
+        out.append(l)
+    return out
+
+
+def _card_fit(d, card, w, h, force=None):
+    """Pick analogy / code font sizes that fit this card (or use forced sizes). Returns the layout pieces."""
+    pad, hh = 20, 68
+    bw = w - 2 * pad
+    avail = (h - 14) - (hh + 14)
+    ana = clean(plain(card["analogy"]))
+    code = (card.get("code") or "").strip("\n")
+
+    def build(asz, csz):
+        al = wrap(d, ana, font("hand", asz), bw)
+        ah = len(al) * asz * 1.2
+        cl = _wrap_code(code, max(8, int((bw - 28) / (csz * 0.6)))) if code else []
+        chh = len(cl) * csz * 1.3 + 22 if cl else 0
+        return al, ah, cl, chh
+
+    if force:
+        asz, csz = force
+        al, ah, cl, chh = build(asz, csz)
+        return asz, csz, al, ah, cl, chh
+    for asz in range(30, 21, -2):
+        for csz in (24, 22, 20):
+            al, ah, cl, chh = build(asz, csz)
+            if ah + (12 if cl else 0) + chh <= avail:
+                return asz, csz, al, ah, cl, chh
+    asz, csz = 22, 20  # tightest fit: smallest sizes, trim code lines that do not fit
+    al, ah, cl, chh = build(asz, csz)
+    while cl and ah + 12 + len(cl) * csz * 1.3 + 22 > avail:
+        cl.pop()
+    chh = len(cl) * csz * 1.3 + 22 if cl else 0
+    return asz, csz, al, ah, cl, chh
+
+
+def draw_card(img, d, card, color, x, y, w, h, force=None, big_icons=False):
+    x, y, w, h = int(x), int(y), int(w), int(h)
+    d.rounded_rectangle([x + 7, y + 7, x + w + 7, y + h + 7], radius=26, fill=INK)  # hard shadow
+    d.rounded_rectangle([x, y, x + w, y + h], radius=26, fill=(251, 249, 243))
+    hh = 68
+    try:
+        d.rounded_rectangle([x, y, x + w, y + hh], radius=26, fill=color, corners=(True, True, False, False))
+    except TypeError:
+        d.rectangle([x, y, x + w, y + hh], fill=color)
+    d.line([(x, y + hh), (x + w, y + hh)], fill=INK, width=4)
+    d.rounded_rectangle([x, y, x + w, y + h], radius=26, outline=INK, width=5)
+    pad = 20
+    ico = emoji_image(card.get("icon"), 46)
+    name_w = w - 2 * pad - (58 if ico else 0)
+    fn, nl, ns = fit_text(d, clean(plain(card["name"])), "bold", name_w, hh - 16, 36, 22, 1.1)
+    ty = y + (hh - len(nl) * ns * 1.1) / 2 - 2
+    for l in nl:
+        d.text((x + pad, ty), l, font=fn, fill=INK); ty += ns * 1.1
+    if ico:
+        img.paste(ico, (x + w - pad - ico.width, y + (hh - ico.height) // 2), ico)
+
+    bw = w - 2 * pad
+    top, bottom = y + hh + 14, y + h - 14
+    asz, csz, al, ah, cl, chh = _card_fit(d, card, w, h, force)
+    fa = font("hand", asz)
+    cy = top
+    for l in al:
+        d.text((x + pad, cy), l, font=fa, fill=INK); cy += asz * 1.2
+    if cl:
+        cy += 12
+        fm = font("mono", csz)
+        cwid = max(d.textlength(l, font=fm) for l in cl) + 28
+        d.rounded_rectangle([x + pad, cy, x + pad + min(bw, cwid), cy + chh], radius=12, fill=(214, 226, 246))
+        ly = cy + 11
+        for l in cl:
+            d.text((x + pad + 14, ly), l, font=fm, fill=(35, 55, 100)); ly += csz * 1.3
+        cy += chh
+    big = emoji_image(card.get("icon"), 84)
+    if big and big_icons and bottom - cy >= 92:  # spare room on every card: larger icon bottom-right, like a sticker
+        img.paste(big, (x + w - pad - big.width, bottom - big.height), big)
+
+
+def render_grid(img, d, sl, th, cw):
+    cards = [c for c in sl["cards"] if c.get("name")][:6]
+    if not cards:
+        return
+    hero = emoji_image(sl.get("hero"), 130)
+    tw = cw - (200 if hero else 0)
+    f, lines, size = fit_rich(d, sl["title"], th["title_font"], tw, 170, 88, 44, 1.08)
+    y = 112
+    y = draw_marker_title(d, lines, f, M, y, size * 1.08, size, th["title_color"])
+    d.text((M, y + 4), f"by {HANDLE}", font=font("reg", 28), fill=th["muted"])
+    y += 50
+    if hero:
+        hx, hy = W - M - 176, 112
+        d.rounded_rectangle([hx + 6, hy + 6, hx + 176 + 6, hy + 176 + 6], radius=28, fill=(205, 205, 205))
+        d.rounded_rectangle([hx, hy, hx + 176, hy + 176], radius=28, fill=(255, 255, 255), outline=(225, 225, 225), width=3)
+        img.paste(hero, (hx + (176 - hero.width) // 2, hy + (176 - hero.height) // 2), hero)
+    top = max(y + 20, 300)
+    bottom = H - 130
+    rows = math.ceil(len(cards) / 2)
+    gap = 24
+    cwid = (cw - gap) / 2
+    chgt = (bottom - top - gap * (rows - 1)) / rows
+    # one analogy size and one code size for the whole slide, so every card looks consistent
+    fits = [_card_fit(d, card, cw if (i == len(cards) - 1 and len(cards) % 2 == 1) else cwid, chgt)
+            for i, card in enumerate(cards)]
+    force = (min(f[0] for f in fits), min(f[1] for f in fits))
+    big_icons = True
+    for i, card in enumerate(cards):  # large icons only if EVERY card has spare room, so the slide stays consistent
+        w_i = cw if (i == len(cards) - 1 and len(cards) % 2 == 1) else cwid
+        _, _, _, ah_i, cl_i, chh_i = _card_fit(d, card, w_i, chgt, force)
+        if (chgt - 28 - 68 - 14) - ah_i - (12 if cl_i else 0) - chh_i < 92:
+            big_icons = False
+    for i, card in enumerate(cards):
+        r, col = divmod(i, 2)
+        full = i == len(cards) - 1 and len(cards) % 2 == 1
+        draw_card(img, d, card, CARD_COLORS[i % len(CARD_COLORS)], M + col * (cwid + gap), top + r * (chgt + gap),
+                  cw if full else cwid, chgt, force, big_icons)
 
 
 def make_images(topic, c, template_name):
@@ -1163,6 +1436,9 @@ def build_docx(topic, c) -> bytes:
                 d.add_paragraph(plain(p_), style="List Bullet")
             if sl["code"]:
                 _mono(d.add_paragraph(sl["code"]))
+            for cd in sl.get("cards", []):
+                d.add_paragraph(f"{cd['name']}: {cd['analogy']}" + (f"   [{cd['code']}]" if cd["code"] else ""),
+                                style="List Bullet")
             for n_ in sl["notes"]:
                 d.add_paragraph(n_, style="List Bullet")
             if sl["before"] or sl["after"]:
@@ -1205,14 +1481,16 @@ def build_resource_docx(topic, c) -> bytes:
     d.styles["Normal"].font.size = Pt(11)
     d.add_heading(plain((c.get("cover") or {}).get("title")) or topic.get("topic", ""), 0)
     d.add_paragraph(f"By {HANDLE} - save it, practise it, share it with a friend who is learning data.")
-    label = str(c.get("item_label") or "QUESTION").title()
+    label = str(c.get("item_label") or "Concept").title()
     for i, it in enumerate(c.get("items") or [], 1):
-        d.add_heading(f"{label} {i}: {it.get('q', '')}", 2)
+        d.add_heading(f"{label} {i}: {it.get('name') or it.get('q', '')}", 2)
+        if it.get("analogy"):
+            d.add_paragraph(str(it["analogy"]))
         if it.get("code"):
             _mono(d.add_paragraph(str(it["code"])))
         ans = it.get("answer") or []
-        for a in ([ans] if isinstance(ans, str) else ans):
-            d.add_paragraph(plain(a), style="List Bullet")
+        for a_ in ([ans] if isinstance(ans, str) else ans):
+            d.add_paragraph(plain(a_), style="List Bullet")
         if it.get("tip"):
             p = d.add_paragraph(); p.add_run("Remember: ").bold = True; p.add_run(plain(it["tip"]))
     d.add_paragraph()
@@ -1410,7 +1688,11 @@ missing_fonts = fonts_missing()
 if missing_fonts:
     st.warning("Using the plain DejaVu fallback font. For the real look, add these free Google Fonts to a **fonts/** "
                "folder next to app.py: Anton-Regular.ttf, PlayfairDisplay-Bold.ttf, Poppins-Bold.ttf, "
-               "Poppins-Regular.ttf, JetBrainsMono-Regular.ttf, JetBrainsMono-Bold.ttf.")
+               "Poppins-Regular.ttf, Kalam-Regular.ttf (handwriting), JetBrainsMono-Regular.ttf, JetBrainsMono-Bold.ttf.")
+if not emoji_available():
+    st.info("Card icons need a colour emoji font. Streamlit Cloud: add a file named packages.txt containing "
+            "fonts-noto-color-emoji to your repo. Mac: works automatically. Elsewhere: put NotoColorEmoji.ttf in fonts/. "
+            "Until then the cards are drawn without icons.")
 files, zip_bytes, pdf_bytes = render_exports(topic, c, template_name, post_title)
 slug = template_name.lower().replace(" ", "_")
 dl_zip, dl_pdf = st.columns(2)

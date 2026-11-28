@@ -91,10 +91,10 @@ Numbers are allowed only when they count what the post actually contains (items,
 #   plan    -> roadmap / N-day plan
 # fmt is the default format; the UI can override it.
 WEEKDAY_THEMES = {
-    "Mon - SQL interview pack": dict(
+    "Mon - SQL Subject topics": dict(
         ctype="pack", fmt="Carousel",
-        desc="A pack of 6-9 worked SQL problems a fresher gets asked (SELECT/WHERE, GROUP BY, INNER vs LEFT JOIN, "
-             "NULLs, duplicates, CASE WHEN, simple window functions). Each item: the question, a short query on tiny "
+        desc="A pack of 6-9 worked SQL topics a fresher gets asked (SELECT/WHERE, GROUP BY, INNER vs LEFT JOIN, "
+             "NULLs, duplicates, CASE WHEN, simple window functions and etc etc). Each item: the question, a short query on tiny "
              "sample data, and a plain-word answer.",
         patterns='"<N> SQL <things> that <outcome>" | "Don\'t sit in a SQL interview without these <N> <things>" | '
                  '"Your SQL course skipped this"'),

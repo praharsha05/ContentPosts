@@ -77,7 +77,7 @@ CONTENT STRATEGY (important, this is what drives reach):
 - Audience is mostly early careers and job switchers preparing for interviews. Everyday examples:
   food delivery orders, student marks, shop sales, cricket / IPL scores.
 - Every post is reusable reference material people will SAVE and SEND to a friend.
-
+- Slides are DENSE: concept cards per slide (name, everyday analogy, tiny code), so every swipe feels packed with value.
 
 AVOID: invented statistics, salary numbers, "X% of interviews" claims, tool bashing, get-rich-quick tone.
 Numbers are allowed only when they count what the post actually contains (items, days, slides).
@@ -155,15 +155,30 @@ SEEDS = {
 }
 
 
+@st.cache_resource
+def seed_history() -> list:
+    """Focus areas used recently in this server process (so the next pick is different)."""
+    return []
+
+
 def variety_block(theme_name, theme):
+    """Python picks the focus area (not the model), avoiding the recently used ones. Returns (prompt text, focus)."""
     pool = SEEDS.get(theme_name, [])
-    seeds = random.sample(pool, k=min(3, len(pool)))
+    used = seed_history()
+    recent = used[-max(1, len(pool) // 2):]
+    fresh = [x for x in pool if x not in recent] or pool
+    pick = random.choice(fresh) if fresh else ""
+    if pick:
+        used.append(pick)
     pats = [x.strip() for x in theme["patterns"].replace("*", "").split("|") if x.strip()]
     pat = random.choice(pats) if pats else ""
-    return ("\n\nVARIETY (important): do NOT pick the most obvious topic. Candidate directions for today: "
-            + ", ".join(seeds) + ". Choose one of them or something equally different from the used topics. "
+    text = ("\n\nMANDATORY FOCUS: today's post MUST be about: " + (pick or "any fresh angle") +
+            ". Do NOT switch to a different topic area, even if another one seems more obvious. "
             + (f"Use this cover title pattern: {pat}. " if pat else "")
             + f"Variation code: {uuid.uuid4().hex[:8]}.\n")
+    return text, pick
+
+
 # ==============================================================================
 
 
@@ -184,7 +199,7 @@ def greeting_banner():
         msg, icons = "Good Night Indu, Sweet Dreams !", "🌙 ⭐ 🧸 🕯️ ☕ 🛏️ 😴"
         bg, fg = "linear-gradient(90deg,#1e1b4b,#312e81,#1e1b4b)", "#e0e7ff"
 
-    item = f"{icons} &nbsp; <b>{msg}</b>  &nbsp;&nbsp;&nbsp;"
+    item = f"{icons} &nbsp; <b>{msg}</b> &nbsp;&nbsp;&nbsp;"
     track = item * 3
     # keep the HTML flush-left, otherwise Markdown treats indented lines as a code block
     html = f"""<style>
@@ -513,7 +528,8 @@ def generate_pack(profile, used_topics, theme_name, theme, level):
     """ONE Gemini request that returns both the topic and the full content pack."""
     fmt = theme["fmt"]
     u1 = build_topic_prompt(profile, used_topics, theme_name, theme, level, fmt)
-    u1 += variety_block(theme_name, theme)
+    vtext, focus = variety_block(theme_name, theme)
+    u1 += vtext
     u2 = build_content_prompt(profile, theme, level, fmt)
     system = ("You are a senior content strategist and writer for a data-analytics Instagram creator. "
               "Your covers stop the scroll; your insides are accurate, worked and beginner-friendly. "
@@ -526,7 +542,12 @@ def generate_pack(profile, used_topics, theme_name, theme, level):
     data = llm_json(system, user)
     if not isinstance(data, dict) or "topic" not in data or "content" not in data:
         raise ValueError("Gemini response was missing 'topic' or 'content'. Click Try again.")
-    return data["topic"], data["content"]
+    topic = data["topic"]
+    if isinstance(topic, dict):  # debug stamp: proves whether this result came from a fresh Gemini call
+        topic["_stamp"] = f"{now_ist():%d %b %H:%M:%S} IST"
+        topic["_model"] = st.session_state.get("model_used", "?")
+        topic["_focus"] = focus
+    return topic, data["content"]
 
 
 # ===== SLIDE LOGIC START (pure functions: slide building + PNG/PDF rendering) =====
@@ -2170,7 +2191,7 @@ def render_exports(topic: dict, c: dict, template_name: str, title: str):
 
 
 # ---------------------------- UI ----------------------------
-greeting_banner()
+# greeting_banner()
 st.title("📊 Daily Content Bot - @analyst_shubhi")
 
 if "version" not in st.session_state:
@@ -2268,6 +2289,7 @@ caption_full = (c.get("caption", "").strip() + "\n\n" + " ".join(c.get("hashtags
 applied_theme = WEEKDAY_THEMES[t_]
 
 st.caption(f"{topic.get('format', '')} · {topic.get('pillar', '')} · best time: {c.get('best_time_to_post', '')}")
+st.caption(f"🔎 Generated at {topic.get('_stamp', '?')} · model: {topic.get('_model', '?')} · forced focus: {topic.get('_focus', '?')}")
 st.markdown("### 📝 Post title")
 copy_box(post_title)
 if c.get("alt_titles"):

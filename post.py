@@ -23,7 +23,7 @@ try:
     from docx.shared import Pt
     from google import genai
     from google.genai import types
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageChops, ImageDraw, ImageFont
 except ModuleNotFoundError as e:  # Streamlit Cloud hides the real error, so show it here
     missing = (e.name or "").split(".")[0]
     st.error(f"Missing Python package: **{e.name}**  (pip name: `{PIP_NAMES.get(missing, missing)}`)")
@@ -312,8 +312,41 @@ LEVEL_BLOCK = """DIFFICULTY: __LEVEL__
   statistics, no query internals, no architecture or system design, no machine-learning maths.
 - Use everyday, relatable data (food delivery orders, student marks, shop sales, cricket scores), not finance jargon."""
 
-SLIDE_SCHEMA = ('{"layout": "points"|"code"|"compare", "kicker": str, "title": str, "points": [str], "code": str, '
-                '"notes": [str], "left_label": str, "right_label": str, "before": str, "after": str, "callout": str}')
+DIAGRAM_SPEC = """VISUAL RULE: whenever an idea is a flow, a relationship, a structure, a comparison of numbers, a trend or a
+before -> after change, SHOW it with a diagram instead of describing it in words. Pick the type from this guide:
+  SQL joins, UNION / INTERSECT / EXCEPT ........... venn
+  query order, pipeline / ETL, workflow, steps ..... flow
+  GROUP BY, filter, pivot, window / PARTITION BY ... tables (colour the row groups with "groups")
+  keys, relationships, star schema ................. er
+  data stack, lakehouse, bronze-silver-gold ........ layers
+  mean vs median, comparing values, outliers ....... bar
+  trend over time, running total ................... line
+  correlation, regression .......................... scatter
+  distribution, skew, spread ....................... hist
+  share of a whole, categories ..................... pie
+  conversion, drop-off ............................. funnel
+  confusion matrix, correlation matrix ............. matrix
+DIAGRAM SPEC (every number and row must come from the tiny sample data you show; never invent statistics). Every diagram
+also takes "title" (max 6 words) and "caption" (one line, max 14 words, what to notice).
+  {"type": "venn", "join": "inner"|"left"|"right"|"full"|"left_anti"|"right_anti"|"union"|"intersect"|"except", "left": str, "right": str}
+  {"type": "flow", "steps": [{"label": str, "sub": str}]}                       3-6 steps; label max 3 words, sub max 8 words
+  {"type": "tables", "tables": [{"title": str, "columns": [str], "rows": [[str]], "highlight": [row numbers from 0],
+                                 "groups": [group number per row]}]}               1-3 tables, max 4 columns, 5 rows, cells max 10 chars
+  {"type": "er", "entities": [{"name": str, "columns": ["id (PK)", "customer_id (FK)", "amount"]}], "links": [{"label": "1 : many"}]}
+                                                                                   2-5 entities (the first is the centre/fact table when 4-5)
+  {"type": "layers", "layers": [{"label": str, "sub": str}]}                    2-6 layers listed bottom-up (first = foundation)
+  {"type": "bar", "labels": [str], "values": [number], "highlight": int}        3-6 bars
+  {"type": "line", "labels": [str], "values": [number], "highlight": int}       3-8 points over time or order
+  {"type": "scatter", "points": [[x, y]], "x_label": str, "y_label": str, "trend": true}   5-15 points
+  {"type": "hist", "bins": [str], "counts": [number], "marks": [{"label": "mean", "at": 3.4}, {"label": "median", "at": 2.0}]}
+                                                                                   4-8 bins; "at" is a bin position (0 = first bin)
+  {"type": "pie", "labels": [str], "values": [number]}                           2-6 slices
+  {"type": "funnel", "labels": [str], "values": [number]}                       3-6 stages, largest first
+  {"type": "matrix", "row_title": str, "col_title": str, "row_labels": [str], "col_labels": [str], "cells": [[str]], "highlight": [[row, col]]}
+                                                                                   up to 4 x 4, e.g. a confusion matrix"""
+
+SLIDE_SCHEMA = ('{"layout": "points"|"code"|"compare"|"diagram", "kicker": str, "title": str, "points": [str], "code": str, '
+                '"notes": [str], "left_label": str, "right_label": str, "before": str, "after": str, "diagram": object, "callout": str}')
 
 SLIDE_RULES = """SLIDE FIELD RULES
 - kicker: 2-4 words above the title, e.g. "THE SITUATION", "STEP 1", "DAY-TO-DAY".
@@ -323,6 +356,8 @@ SLIDE_RULES = """SLIDE FIELD RULES
 - notes (layout code): 2-3 annotations, each max 9 words ("KEYWORD: what it does / why").
 - compare layout: left_label and right_label (max 18 characters, ALL CAPS; default BEFORE / AFTER), then before and after
   (= left text and right text), each max 28 words, specific to a work task.
+- diagram layout: put a diagram object (see DIAGRAM SPEC) in "diagram"; points/code are not used. Use it whenever the idea
+  is easier to SEE than to read (max 2 diagram slides per post).
 - callout: the one-line takeaway, max 12 words (every slide should have one).
 - Do NOT return a cover slide or a closing slide. The app adds both."""
 
@@ -343,6 +378,8 @@ STRUCT = {
     code: a tiny snippet or formula, max 3 lines, each max 26 characters, real line breaks, runs as written. "" if none.
     icon: ONE emoji that matches the card (use a different one per card).
     tip: one line (max 12 words) with the common mistake. It is NOT drawn on the slide; it goes into the PDF resource.
+- "diagrams": 1 or 2 diagrams that explain the key ideas of the whole post (they become slides 2 and 3). Choose the
+  types with the VISUAL RULE in DIAGRAM SPEC below. Each diagram may also carry "takeaway": one line, max 12 words.
 - A fresher must understand each card in about 8 seconds. No paragraphs.""",
     "versus": """STRUCTURE (Carousel, "X vs Y" comparison). Return "slides": exactly 6 slides in this order:
  1 points, kicker THE SHORT ANSWER: one line per role on what each is paid to figure out, plus when to pick which.
@@ -355,7 +392,7 @@ No salary or demand numbers.""",
     "ai": """STRUCTURE (Carousel, AI for analysts). Return "slides": exactly 6 slides in this order:
  1 points, kicker THE SITUATION: the analyst task and where people waste time.
  2 code, kicker THE PROMPT: code = the exact prompt to paste (max 12 lines), notes explain why it works.
- 3 code, kicker THE OUTPUT: code = a realistic sample output on tiny sample data, notes explain how to read it.
+ 3 code OR diagram (type tables), kicker THE OUTPUT: a realistic sample output on tiny sample data; for code, notes explain how to read it.
  4 points, kicker CHECK IT: 3 ways to verify the AI answer before you trust it.
  5 compare, kicker WEAK vs STRONG PROMPT: left_label WEAK PROMPT, right_label STRONG PROMPT.
  6 points, kicker HONEST LIMITS: what AI gets wrong here.""",
@@ -371,12 +408,14 @@ Each beat: {"time": "0-3s", "visual": str, "voiceover": str, "overlay_top": str,
 - overlay_top / overlay_bottom: the BIG caption shown on screen, max 5 words each ("" if none). Beat 1 is the hook.
 - Hook styles that work: "If I had <time> for <task>...", "When the JD says <skill>...", "Stop doing X.", "Everyone talks about X. No one tells you Y."
 - Last beat: save/share line plus the lead-magnet keyword if there is one.
+- "diagrams": 1 or 2 diagrams shown as cutaway images while you speak (see DIAGRAM SPEC below). Mention in a beat's "visual"
+  when to cut to diagram 1 or 2.
 Return "slides": [].""",
 }
 
 CONTENT_FIELDS = {
-    "pack": '"item_label": str,\n "items": [{"q": str, "code": str, "answer": [str], "tip": str}],',
-    "reel": '"reel_script": [{"time": str, "visual": str, "voiceover": str, "overlay_top": str, "overlay_bottom": str}],',
+    "pack": '"item_label": str, "deck_title": str, "hero_icon": str,\n "items": [{"name": str, "analogy": str, "code": str, "icon": str, "tip": str}],\n "diagrams": [object],',
+    "reel": '"reel_script": [{"time": str, "visual": str, "voiceover": str, "overlay_top": str, "overlay_bottom": str}],\n "diagrams": [object],',
 }
 
 
@@ -421,6 +460,7 @@ def build_content_prompt(profile, theme, level, fmt):
     key = "reel" if fmt == "Reel" else theme["ctype"]
     fields = CONTENT_FIELDS.get(key, '"slides": [' + SLIDE_SCHEMA + '],')
     struct = STRUCT[key] + ("\n\n" + SLIDE_RULES if key in ("versus", "ai", "plan") else "")
+    struct += "\n\n" + DIAGRAM_SPEC
     user = """
 CREATOR PROFILE:
 __PROFILE__
@@ -527,7 +567,7 @@ def normalize_slide(sl, i=1):
         layout = "code" if sl.get("type") == "code" else ("cover" if i == 1 else "points")
     if layout == "cards":
         layout = "points"
-    if layout not in ("cover", "points", "code", "compare", "qa", "grid"):
+    if layout not in ("cover", "points", "code", "compare", "qa", "grid", "diagram"):
         layout = "points"
     points = [str(p) for p in (sl.get("points") or []) if str(p).strip()]
     code = sl.get("code") or (sl.get("body") if layout == "code" else "") or ""
@@ -541,6 +581,7 @@ def normalize_slide(sl, i=1):
                 callout=str(sl.get("callout", "") or ""), badge=str(sl.get("badge", "") or ""),
                 lines=[dict(t=str(x.get("t", "")), s=str(x.get("s", "big"))) for x in (sl.get("lines") or []) if isinstance(x, dict)],
                 hero=str(sl.get("hero", "") or "").strip(),
+                diagram=sl.get("diagram") if isinstance(sl.get("diagram"), dict) else {},
                 cards=[dict(name=str(x.get("name") or x.get("q") or ""), analogy=str(x.get("analogy") or ""),
                             code=str(x.get("code") or ""), icon=str(x.get("icon") or "").strip())
                        for x in (sl.get("cards") or []) if isinstance(x, dict)],
@@ -571,6 +612,72 @@ def build_pack_slides(c):
         out.append(normalize_slide(dict(layout="qa", kicker=f"{label} {i} OF {n}", title=it.get("q") or it.get("name", ""),
                                         code=it.get("code", ""), points=ans, callout=it.get("tip", "")), i + 1))
     return out
+
+
+DIAGRAM_TYPES = ("venn", "flow", "tables", "er", "layers", "bar", "line", "scatter", "hist", "pie", "funnel", "matrix")
+
+
+def _n(v):
+    return len(v) if isinstance(v, (list, tuple)) else 0
+
+
+def _numeric(v, minimum=2):
+    """True when v is a list with at least `minimum` real numbers and some positive value."""
+    good = []
+    for x in (v if isinstance(v, (list, tuple)) else []):
+        try:
+            good.append(float(x))
+        except (TypeError, ValueError):
+            pass
+    return len(good) >= minimum and max(good) > 0
+
+
+def diagram_ok(spec) -> bool:
+    if not isinstance(spec, dict):
+        return False
+    t = str(spec.get("type", "")).lower()
+    if t == "venn":
+        return True
+    if t in ("flow", "layers"):
+        key = "steps" if t == "flow" else "layers"
+        return len([x for x in (spec.get(key) or []) if isinstance(x, dict) and x.get("label")]) >= 2
+    if t == "tables":
+        return any(isinstance(x, dict) and x.get("columns") for x in (spec.get("tables") or []))
+    if t == "er":
+        return len([x for x in (spec.get("entities") or []) if isinstance(x, dict) and x.get("name")]) >= 2
+    if t in ("bar", "line", "pie", "funnel"):
+        return (_n(spec.get("labels")) >= 2 and _n(spec.get("labels")) == _n(spec.get("values"))
+                and _numeric(spec.get("values")))
+    if t == "hist":
+        return (_n(spec.get("bins")) >= 3 and _n(spec.get("bins")) == _n(spec.get("counts"))
+                and _numeric(spec.get("counts"), 3))
+    if t == "scatter":
+        return _n(spec.get("points")) >= 3
+    if t == "matrix":
+        return _n(spec.get("cells")) >= 1
+    return False
+
+
+def collect_diagrams(c):
+    """Up to two valid diagram slides from c['diagrams'] (and the older single c['diagram'])."""
+    specs = [x for x in (c.get("diagrams") or []) if isinstance(x, dict)]
+    if isinstance(c.get("diagram"), dict):
+        specs.append(c["diagram"])
+    out = []
+    for sp in specs:
+        ds = diagram_slide(sp, "THE VISUAL" if not out else "ANOTHER VIEW")
+        if ds:
+            out.append(ds)
+        if len(out) == 2:
+            break
+    return out
+
+
+def diagram_slide(spec, kicker="THE VISUAL"):
+    if not diagram_ok(spec):
+        return None
+    return normalize_slide(dict(layout="diagram", kicker=kicker, title=spec.get("title") or "How it works",
+                                diagram=spec, callout=spec.get("takeaway", "")), 2)
 
 
 def closing_slide(c):
@@ -666,10 +773,21 @@ def finalize_content(topic, c, theme, fmt):
         body = build_pack_slides(c) if items else [normalize_slide(s, i + 2) for i, s in enumerate(c.get("slides") or [])]
         if not body:
             raise ValueError("Gemini returned no slides. Click Try again.")
+        for k, ds in enumerate(collect_diagrams(c)):
+            body.insert(k, ds)
+        if theme["ctype"] == "plan" and not any(b_["layout"] == "diagram" for b_ in body):
+            steps = [dict(label=plain(b_["kicker"]), sub=plain(b_["title"])) for b_ in body if b_["kicker"]]
+            dsl = diagram_slide(dict(type="flow", title="The roadmap at a glance", steps=steps[:6],
+                                     caption="One phase at a time. Finish the small output before you move on."), "THE ROADMAP")
+            if dsl:
+                body.insert(0, dsl)
         cover = normalize_slide(dict(layout="cover", lines=lines, title=title, kicker=topic.get("pillar", "")), 1)
         slides = [cover] + split_long_code(body) + [closing_slide(c)]
-    elif fmt == "Reel" and not c.get("reel_script"):
-        raise ValueError("Gemini returned no reel script. Click Try again.")
+    elif fmt == "Reel":
+        if not c.get("reel_script"):
+            raise ValueError("Gemini returned no reel script. Click Try again.")
+        cover = normalize_slide(dict(layout="cover", lines=lines, title=title, kicker=topic.get("pillar", "")), 1)
+        slides = [cover] + collect_diagrams(c)  # cover thumbnail + cutaway diagrams for the reel
     c["carousel_slides"] = slides
     return c
 
@@ -1179,6 +1297,8 @@ def render_slide(sl, idx, total, th):
                         split=False, min_size=26)
     elif sl["layout"] == "compare":
         draw_compare(d, sl, th, M, y, cw, area)
+    elif sl["layout"] == "diagram":
+        render_diagram(img, d, sl["diagram"], th, M, y, cw, area)
     elif sl["layout"] == "qa":
         has_code = bool(sl["code"].strip())
         if has_code:
@@ -1343,6 +1463,516 @@ def render_grid(img, d, sl, th, cw):
                   cw if full else cwid, chgt, force, big_icons)
 
 
+# ---------------------------- Diagrams ----------------------------
+JOIN_SQL = {"inner": "INNER JOIN", "left": "LEFT JOIN", "right": "RIGHT JOIN", "full": "FULL OUTER JOIN",
+            "union": "UNION", "intersect": "INTERSECT", "except": "EXCEPT",
+            "left_anti": "LEFT JOIN ... WHERE B IS NULL", "right_anti": "RIGHT JOIN ... WHERE A IS NULL"}
+
+
+def _arrow_down(d, cx, y0, y1, color):
+    d.line([(cx, y0), (cx, y1 - 10)], fill=color, width=5)
+    d.polygon([(cx - 15, y1 - 16), (cx + 15, y1 - 16), (cx, y1 + 2)], fill=color)
+
+
+def _arrow_right(d, x0, x1, cy, color):
+    d.line([(x0, cy), (x1 - 10, cy)], fill=color, width=5)
+    d.polygon([(x1 - 16, cy - 15), (x1 - 16, cy + 15), (x1 + 2, cy)], fill=color)
+
+
+def _diag_venn(img, d, spec, th, x, y, w, h):
+    join = str(spec.get("join", "inner")).lower()
+    left = clean(plain(spec.get("left") or "A"))[:12]
+    right = clean(plain(spec.get("right") or "B"))[:12]
+    r = int(min(w * 0.27, h * 0.34))
+    off = int(r * 0.62)
+    cx, cy = x + w // 2, y + int(h * 0.46)
+    ca, cb = (cx - off, cy), (cx + off, cy)
+
+    def circ(c):
+        m = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(m).ellipse([c[0] - r, c[1] - r, c[0] + r, c[1] + r], fill=255)
+        return m
+    A, B = circ(ca), circ(cb)
+    regions = {"inner": ImageChops.multiply(A, B), "left": A, "right": B, "full": ImageChops.lighter(A, B),
+               "left_anti": ImageChops.subtract(A, B), "right_anti": ImageChops.subtract(B, A)}
+    regions.update({"intersect": regions["inner"], "union": regions["full"], "except": regions["left_anti"]})
+    sel = regions.get(join, regions["inner"])
+    base = blend(mid_bg(th), th["text"], 0.10)
+    img.paste(Image.new("RGB", (W, H), base), (0, 0), ImageChops.lighter(A, B))
+    img.paste(Image.new("RGB", (W, H), th["accent"]), (0, 0), sel)
+    for c_ in (ca, cb):
+        d.ellipse([c_[0] - r, c_[1] - r, c_[0] + r, c_[1] + r], outline=th["text"], width=6)
+    fn = font("bold", 38)
+    for c_, name in ((ca, left), (cb, right)):
+        tw = d.textlength(name, font=fn)
+        d.text((c_[0] - tw / 2, cy - r - 58), name, font=fn, fill=th["text"])
+    label = JOIN_SQL.get(join, "INNER JOIN")
+    fm = font("monob", 34 if len(label) < 20 else 26)
+    tw = d.textlength(label, font=fm)
+    ty = cy + r + 40
+    d.rounded_rectangle([cx - tw / 2 - 28, ty, cx + tw / 2 + 28, ty + 70], radius=18, fill=th["code_bg"])
+    d.text((cx - tw / 2, ty + 14), label, font=fm, fill=th["code_text"])
+
+
+def _diag_flow(img, d, spec, th, x, y, w, h):
+    steps = [st_ for st_ in (spec.get("steps") or []) if isinstance(st_, dict) and st_.get("label")][:6]
+    n = len(steps)
+    gap = 34 if n <= 4 else 24
+    bh = min(150, (h - gap * (n - 1)) / n)
+    card = blend(mid_bg(th), th["text"], 0.09)
+    fg = (20, 20, 30) if lum(th["accent"]) > 140 else (255, 255, 255)
+    total = n * bh + gap * (n - 1)
+    y0 = y + max(0, (h - total) / 2)
+    for i, st_ in enumerate(steps):
+        by = y0 + i * (bh + gap)
+        d.rounded_rectangle([x, by, x + w, by + bh], radius=22, fill=card)
+        bd = min(76, int(bh * 0.6))
+        d.ellipse([x + 24, by + (bh - bd) / 2, x + 24 + bd, by + (bh + bd) / 2], fill=th["accent"])
+        d.text((x + 24 + bd / 2, by + bh / 2), str(i + 1), font=font("bold", int(bd * 0.5)), fill=fg, anchor="mm")
+        tx, tw = x + 24 + bd + 26, w - (24 + bd + 26) - 24
+        sub_ = clean(plain(st_.get("sub", "")))
+        fl, ll, ls = fit_text(d, clean(plain(st_["label"])), "bold", tw, bh * (0.5 if sub_ else 0.8), 40, 26, 1.1)
+        fs, sl_, ss = fit_text(d, sub_, "reg", tw, bh * 0.42, 30, 22, 1.2) if sub_ else (None, [], 0)
+        blk = len(ll) * ls * 1.1 + (len(sl_) * ss * 1.2 + 4 if sub_ else 0)
+        ty = by + (bh - blk) / 2
+        for l in ll:
+            d.text((tx, ty), l, font=fl, fill=th["text"]); ty += ls * 1.1
+        ty += 4
+        for l in sl_:
+            d.text((tx, ty), l, font=fs, fill=th["muted"]); ty += ss * 1.2
+        if i < n - 1:
+            _arrow_down(d, x + w // 2, by + bh + 3, by + bh + gap - 1, th["accent"])
+
+
+def _draw_table(d, t, th, x, y, w, h, rh=None):
+    cols = [clean(plain(c_)) for c_ in (t.get("columns") or [])][:4]
+    rows = [[clean(plain(v)) for v in r][:len(cols)] for r in (t.get("rows") or []) if isinstance(r, (list, tuple))][:5]
+    hl = set(int(i) for i in (t.get("highlight") or []) if str(i).lstrip("-").isdigit())
+    title = clean(plain(t.get("title", "")))
+    ty = y
+    if title:
+        d.text((x, ty), title, font=font("bold", 30), fill=th["text"]); ty += 46
+    nrow = len(rows) + 1
+    rh = rh or min(64, (h - (ty - y)) / nrow)
+    size = max(18, min(34, int(rh / 1.7)))
+    f, fb = font("reg", size), font("bold", size)
+    cw_ = w / max(1, len(cols))
+    fg = (20, 20, 30) if lum(th["accent"]) > 140 else (255, 255, 255)
+    card = blend(mid_bg(th), th["text"], 0.07)
+    tint = blend(mid_bg(th), th["accent"], 0.30)
+    groups = [int(g) if str(g).lstrip("-").isdigit() else 0 for g in (t.get("groups") or [])]
+    for ri in range(nrow):
+        ry = ty + ri * rh
+        if ri == 0:
+            d.rounded_rectangle([x, ry, x + w, ry + rh], radius=10, fill=th["accent"])
+        else:
+            gi = ri - 1
+            if groups and gi < len(groups):
+                d.rectangle([x, ry, x + w, ry + rh], fill=blend(CARD_COLORS[groups[gi] % len(CARD_COLORS)], (255, 255, 255), 0.25))
+            else:
+                d.rectangle([x, ry, x + w, ry + rh], fill=tint if gi in hl else (card if ri % 2 else mid_bg(th)))
+        vals = cols if ri == 0 else (rows[ri - 1] + [""] * len(cols))[:len(cols)]
+        for ci, v in enumerate(vals):
+            fnt = fb if (ri == 0 or (ri - 1) in hl) else f
+            while d.textlength(v, font=fnt) > cw_ - 14 and len(v) > 2:
+                v = v[:-2] + "…" if not v.endswith("…") else v[:-2] + "…"
+            d.text((x + ci * cw_ + 10, ry + (rh - size) / 2 - 2), v, font=fnt,
+                   fill=fg if ri == 0 else (INK if (groups and ri - 1 < len(groups)) else th["text"]))
+    d.rounded_rectangle([x, ty, x + w, ty + nrow * rh], radius=10, outline=blend(mid_bg(th), th["text"], 0.35), width=2)
+
+
+def _diag_tables(img, d, spec, th, x, y, w, h):
+    tabs = [t for t in (spec.get("tables") or []) if isinstance(t, dict) and t.get("columns")][:3]
+    n = len(tabs)
+    if n == 0:
+        return
+    horizontal = n == 2 and sum(len(t["columns"]) for t in tabs) <= 6
+    if n == 1 or horizontal:
+        maxrows = max(len([r for r in (t.get("rows") or []) if isinstance(r, (list, tuple))][:5]) for t in tabs)
+        rh = min(78, (h - 46) / (maxrows + 1))
+        need = 46 + (maxrows + 1) * rh
+        y_c = y + max(0, (h - need) / 2 - 20)
+        if n == 1:
+            _draw_table(d, tabs[0], th, x, y_c, w, h, rh)
+        else:
+            aw = (w - 90) / 2
+            _draw_table(d, tabs[0], th, x, y_c, aw, h, rh)
+            _draw_table(d, tabs[1], th, x + aw + 90, y_c, aw, h, rh)
+            _arrow_right(d, x + aw + 14, x + aw + 76, y_c + 46 + (maxrows + 1) * rh / 2, th["accent"])
+    else:
+        ah = (h - 56 * (n - 1)) / n
+        for i, t in enumerate(tabs):
+            ty = y + i * (ah + 56)
+            _draw_table(d, t, th, x, ty, w, ah)
+            if i < n - 1:
+                _arrow_down(d, x + w // 2, ty + ah + 6, ty + ah + 52, th["accent"])
+
+
+def _diag_bar(img, d, spec, th, x, y, w, h):
+    labels = [clean(plain(v)) for v in (spec.get("labels") or [])][:6]
+    vals = []
+    for v in (spec.get("values") or [])[:len(labels)]:
+        try:
+            vals.append(max(0.0, float(v)))
+        except (TypeError, ValueError):
+            vals.append(0.0)
+    n = len(vals)
+    if n < 2:
+        return
+    vmax = max(vals) or 1.0
+    hi = spec.get("highlight")
+    hi = int(hi) if str(hi).lstrip("-").isdigit() else -1
+    base_y = y + h - 76
+    chart_h = (h - 76 - 60)
+    slot = w / n
+    bw = slot * 0.62
+    grey = blend(mid_bg(th), th["text"], 0.30)
+    for i, (lab, v) in enumerate(zip(labels, vals)):
+        bh = max(8, chart_h * v / vmax)
+        bx = x + slot * i + (slot - bw) / 2
+        d.rounded_rectangle([bx, base_y - bh, bx + bw, base_y], radius=14, fill=th["accent"] if i == hi else grey)
+        vt = f"{v:g}"
+        fv = font("bold", 32)
+        d.text((bx + bw / 2, base_y - bh - 12), vt, font=fv, fill=th["text"], anchor="ms")
+        fl, ll, ls = fit_text(d, lab, "reg", slot - 8, 64, 28, 20, 1.1)
+        ty = base_y + 14
+        for l in ll[:2]:
+            d.text((x + slot * i + slot / 2 - d.textlength(l, font=fl) / 2, ty), l, font=fl, fill=th["muted"]); ty += ls * 1.1
+    d.line([(x, base_y), (x + w, base_y)], fill=th["text"], width=4)
+
+
+PALETTE = [(220, 38, 38), (37, 99, 235), (22, 163, 74), (234, 179, 8), (147, 51, 234), (100, 116, 139)]
+
+
+def _nums(vals, n=None):
+    out = []
+    for v in vals or []:
+        try:
+            out.append(float(v))
+        except (TypeError, ValueError):
+            out.append(0.0)
+    return out[:n] if n else out
+
+
+def _hi(spec, n):
+    h_ = spec.get("highlight")
+    return int(h_) if str(h_).lstrip("-").isdigit() and 0 <= int(h_) < n else -1
+
+
+def _on(col):
+    """Readable text colour on a filled shape."""
+    return (20, 20, 30) if lum(col) > 150 else (255, 255, 255)
+
+
+def _diag_line(img, d, spec, th, x, y, w, h):
+    labels = [clean(plain(v)) for v in (spec.get("labels") or [])][:8]
+    vals = _nums(spec.get("values"), len(labels))
+    n = len(vals)
+    if n < 2:
+        return
+    hi = _hi(spec, n)
+    left, right, top, bot = x + 40, x + w - 40, y + 60, y + h - 70
+    vmax = max(vals) or 1.0
+    gridc = blend(mid_bg(th), th["text"], 0.15)
+    for k in range(5):
+        gy = bot - (bot - top) * k / 4
+        d.line([(left - 10, gy), (right + 10, gy)], fill=gridc, width=2)
+    pts = [(left + (right - left) * i / (n - 1), bot - (bot - top) * v / vmax) for i, v in enumerate(vals)]
+    d.line(pts, fill=th["accent"], width=7, joint="curve")
+    for i, ((px_, py_), v, lab) in enumerate(zip(pts, vals, labels)):
+        r_ = 15 if i == hi else 9
+        d.ellipse([px_ - r_, py_ - r_, px_ + r_, py_ + r_], fill=th["accent"] if i == hi else th["text"],
+                  outline=mid_bg(th), width=3)
+        d.text((px_, py_ - r_ - 8), f"{v:g}", font=font("bold", 28), fill=th["text"], anchor="ms")
+        d.text((px_, bot + 16), lab[:9], font=font("reg", 24), fill=th["muted"], anchor="mt")
+    d.line([(left - 10, bot), (right + 10, bot)], fill=th["text"], width=4)
+
+
+def _diag_scatter(img, d, spec, th, x, y, w, h):
+    pts = []
+    for p_ in spec.get("points") or []:
+        try:
+            pts.append((float(p_[0]), float(p_[1])))
+        except (TypeError, ValueError, IndexError):
+            continue
+    pts = pts[:30]
+    if len(pts) < 3:
+        return
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
+    xmax = xmax if xmax != xmin else xmin + 1
+    ymax = ymax if ymax != ymin else ymin + 1
+    left, right, top, bot = x + 70, x + w - 30, y + 50, y + h - 90
+    sx = lambda v: left + (right - left) * (v - xmin) / (xmax - xmin)
+    sy = lambda v: bot - (bot - top) * (v - ymin) / (ymax - ymin)
+    gridc = blend(mid_bg(th), th["text"], 0.15)
+    for k in range(1, 5):
+        gy = bot - (bot - top) * k / 4
+        d.line([(left, gy), (right, gy)], fill=gridc, width=2)
+    d.line([(left, top - 10), (left, bot)], fill=th["text"], width=4)
+    d.line([(left, bot), (right + 10, bot)], fill=th["text"], width=4)
+    if spec.get("trend", True):
+        n = len(pts)
+        mx, my = sum(xs) / n, sum(ys) / n
+        sxx = sum((a_ - mx) ** 2 for a_ in xs)
+        if sxx > 0:
+            b_ = sum((a_ - mx) * (c_ - my) for a_, c_ in pts) / sxx
+            a0 = my - b_ * mx
+            clamp = lambda v: min(max(v, top), bot)
+            d.line([(sx(xmin), clamp(sy(a0 + b_ * xmin))), (sx(xmax), clamp(sy(a0 + b_ * xmax)))],
+                   fill=th["text"], width=5)
+    for a_, c_ in pts:
+        d.ellipse([sx(a_) - 12, sy(c_) - 12, sx(a_) + 12, sy(c_) + 12], fill=th["accent"], outline=mid_bg(th), width=3)
+    fs = font("reg", 24)
+    d.text((left, bot + 10), f"{xmin:g}", font=fs, fill=th["muted"], anchor="mt")
+    d.text((right, bot + 10), f"{xmax:g}", font=fs, fill=th["muted"], anchor="mt")
+    d.text((left - 10, bot), f"{ymin:g}", font=fs, fill=th["muted"], anchor="rs")
+    d.text((left - 10, top + 6), f"{ymax:g}", font=fs, fill=th["muted"], anchor="rs")
+    xl = clean(plain(spec.get("x_label", "")))
+    yl = clean(plain(spec.get("y_label", "")))
+    if xl:
+        d.text(((left + right) / 2, bot + 46), xl, font=font("bold", 28), fill=th["text"], anchor="mt")
+    if yl:
+        d.text((left, y + 6), yl, font=font("bold", 28), fill=th["text"], anchor="lt")
+
+
+def _diag_hist(img, d, spec, th, x, y, w, h):
+    bins = [clean(plain(v)) for v in (spec.get("bins") or [])][:8]
+    counts = _nums(spec.get("counts"), len(bins))
+    n = len(counts)
+    if n < 3:
+        return
+    base_y, top = y + h - 70, y + 80
+    slot = w / n
+    vmax = max(counts) or 1.0
+    grey = blend(mid_bg(th), th["text"], 0.30)
+    for i, (lab, v) in enumerate(zip(bins, counts)):
+        bh = max(6, (base_y - top) * v / vmax)
+        d.rectangle([x + slot * i + 3, base_y - bh, x + slot * (i + 1) - 3, base_y], fill=grey)
+        d.text((x + slot * i + slot / 2, base_y + 14), lab[:8], font=font("reg", 24), fill=th["muted"], anchor="mt")
+    d.line([(x, base_y), (x + w, base_y)], fill=th["text"], width=4)
+    for mi, m in enumerate((spec.get("marks") or [])[:3]):
+        try:
+            at = float(m.get("at"))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        xm = x + slot * (at + 0.5)
+        col = PALETTE[mi % len(PALETTE)]
+        yy = top - 10
+        while yy < base_y:  # dashed vertical marker
+            d.line([(xm, yy), (xm, min(yy + 16, base_y))], fill=col, width=6)
+            yy += 28
+        lab = clean(plain(m.get("label", "")))
+        fb = font("bold", 28)
+        tw = d.textlength(lab, font=fb)
+        ty = y + (mi % 2) * 40
+        d.rounded_rectangle([xm - tw / 2 - 14, ty, xm + tw / 2 + 14, ty + 40], radius=12, fill=col)
+        d.text((xm, ty + 20), lab, font=fb, fill=_on(col), anchor="mm")
+
+
+def _diag_pie(img, d, spec, th, x, y, w, h):
+    labels = [clean(plain(v)) for v in (spec.get("labels") or [])][:6]
+    vals = _nums(spec.get("values"), len(labels))
+    total = sum(vals)
+    if len(vals) < 2 or total <= 0:
+        return
+    r = int(min(h * 0.42, w * 0.27))
+    cx, cy = x + r + 10, y + h // 2
+    start = -90.0
+    for i, v in enumerate(vals):
+        ext = 360.0 * v / total
+        d.pieslice([cx - r, cy - r, cx + r, cy + r], start, start + ext, fill=PALETTE[i % 6], outline=mid_bg(th), width=4)
+        start += ext
+    hole = int(r * 0.42)
+    d.ellipse([cx - hole, cy - hole, cx + hole, cy + hole], fill=mid_bg(th))
+    lx = cx + r + 50
+    row_h = min(78, (h - 20) / len(vals))
+    ly = y + (h - row_h * len(vals)) / 2
+    for i, (lab, v) in enumerate(zip(labels, vals)):
+        d.rounded_rectangle([lx, ly + row_h / 2 - 15, lx + 30, ly + row_h / 2 + 15], radius=8, fill=PALETTE[i % 6])
+        txt = f"{lab}  {round(100 * v / total)}%"
+        f_, ls_, sz_ = fit_text(d, txt, "bold", x + w - (lx + 46), row_h, 32, 22, 1.1)
+        d.text((lx + 46, ly + row_h / 2 - sz_ * 0.6), ls_[0], font=f_, fill=th["text"])
+        ly += row_h
+
+
+def _diag_funnel(img, d, spec, th, x, y, w, h):
+    labels = [clean(plain(v)) for v in (spec.get("labels") or [])][:6]
+    vals = _nums(spec.get("values"), len(labels))
+    n = len(vals)
+    if n < 2 or max(vals) <= 0:
+        return
+    top_v = vals[0] if vals[0] > 0 else max(vals)
+    gap = 14
+    bh = min(110, (h - gap * (n - 1)) / n)
+    y0 = y + max(0, (h - (bh * n + gap * (n - 1))) / 2)
+    for i, (lab, v) in enumerate(zip(labels, vals)):
+        bw = max(w * 0.30, w * v / top_v)
+        by = y0 + i * (bh + gap)
+        col = blend(th["accent"], mid_bg(th), min(0.7, i * 0.14))
+        d.rounded_rectangle([x + (w - bw) / 2, by, x + (w + bw) / 2, by + bh], radius=16, fill=col)
+        pct = f"  ({round(100 * v / top_v)}%)" if i else ""
+        txt = f"{lab}: {v:g}{pct}"
+        f_, ls_, sz_ = fit_text(d, txt, "bold", bw - 24, bh - 10, 32, 20, 1.05)
+        d.text((x + w / 2, by + bh / 2), ls_[0], font=f_, fill=_on(col), anchor="mm")
+
+
+def _diag_matrix(img, d, spec, th, x, y, w, h):
+    rl = [clean(plain(v)) for v in (spec.get("row_labels") or [])][:4]
+    cl = [clean(plain(v)) for v in (spec.get("col_labels") or [])][:4]
+    cells = [[clean(plain(v)) for v in r][:4] for r in (spec.get("cells") or []) if isinstance(r, (list, tuple))][:4]
+    nr = len(cells)
+    nc = max((len(r) for r in cells), default=0)
+    if not nr or not nc:
+        return
+    hl = set()
+    for pr in spec.get("highlight") or []:
+        try:
+            hl.add((int(pr[0]), int(pr[1])))
+        except (TypeError, ValueError, IndexError):
+            pass
+    ct = clean(plain(spec.get("col_title", "")))
+    rt = clean(plain(spec.get("row_title", "")))
+    lw = 230 if (rl or rt) else 0
+    hdr = 64
+    title_h = 52 if ct else 0
+    cwid = (w - lw) / nc
+    chgt = min(150, (h - title_h - hdr) / nr)
+    block = title_h + hdr + nr * chgt
+    y0 = y + max(0, (h - block) / 2 - 10)
+    card = blend(mid_bg(th), th["text"], 0.09)
+    tint = blend(mid_bg(th), th["accent"], 0.40)
+    if ct:
+        d.text((x + lw + (w - lw) / 2, y0 + 8), ct, font=font("bold", 28), fill=th["accent"], anchor="mt")
+    if rt:
+        d.text((x, y0 + title_h + hdr / 2), rt, font=font("bold", 28), fill=th["accent"], anchor="lm")
+    for ci in range(nc):
+        lab = cl[ci] if ci < len(cl) else ""
+        d.text((x + lw + cwid * ci + cwid / 2, y0 + title_h + hdr / 2), lab, font=font("bold", 28), fill=th["text"], anchor="mm")
+    for ri in range(nr):
+        ry = y0 + title_h + hdr + ri * chgt
+        if lw:
+            d.text((x + lw - 16, ry + chgt / 2), rl[ri] if ri < len(rl) else "", font=font("bold", 28), fill=th["text"], anchor="rm")
+        for ci in range(nc):
+            v = cells[ri][ci] if ci < len(cells[ri]) else ""
+            cx0 = x + lw + cwid * ci
+            d.rounded_rectangle([cx0 + 5, ry + 5, cx0 + cwid - 5, ry + chgt - 5], radius=16, fill=tint if (ri, ci) in hl else card)
+            f_, ls_, sz_ = fit_text(d, v, "bold", cwid - 36, chgt - 24, 40, 22, 1.1)
+            d.text((cx0 + cwid / 2, ry + chgt / 2), ls_[0] if ls_ else "", font=f_, fill=th["text"], anchor="mm")
+
+
+def _er_box(d, ent, th, x, y, w, fs):
+    cols = [clean(plain(c_)) for c_ in (ent.get("columns") or [])][:5]
+    name = clean(plain(ent.get("name", "")))
+    hh, rh = fs * 2.0, fs * 1.75
+    hgt = hh + len(cols) * rh + 10
+    d.rounded_rectangle([x, y, x + w, y + hgt], radius=14, fill=blend(mid_bg(th), (255, 255, 255), 0.55), outline=th["text"], width=3)
+    try:
+        d.rounded_rectangle([x, y, x + w, y + hh], radius=14, fill=th["accent"], corners=(True, True, False, False))
+    except TypeError:
+        d.rectangle([x, y, x + w, y + hh], fill=th["accent"])
+    fh = font("bold", fs + 4)
+    d.text((x + w / 2, y + hh / 2), name[:18], font=fh, fill=_on(th["accent"]), anchor="mm")
+    for i, c_ in enumerate(cols):
+        ry = y + hh + 5 + i * rh
+        key = c_.upper()
+        if "(FK)" in key:
+            d.rectangle([x + 3, ry, x + w - 3, ry + rh], fill=blend(mid_bg(th), th["accent"], 0.22))
+        fnt = font("bold" if "(PK)" in key else "reg", fs)
+        while d.textlength(c_, font=fnt) > w - 24 and len(c_) > 3:
+            c_ = c_[:-2] + "\u2026" if not c_.endswith("\u2026") else c_[:-2] + "\u2026"
+        d.text((x + 14, ry + (rh - fs) / 2 - 2), c_, font=fnt, fill=INK)
+    return hgt
+
+
+def _diag_er(img, d, spec, th, x, y, w, h):
+    ents = [e for e in (spec.get("entities") or []) if isinstance(e, dict) and e.get("name")][:5]
+    n = len(ents)
+    if n < 2:
+        return
+    labels = [clean(plain(l.get("label", ""))) if isinstance(l, dict) else "" for l in (spec.get("links") or [])]
+    lab = lambda i: labels[i] if i < len(labels) and labels[i] else "1 : many"
+    fs = 30 if n == 2 else (23 if n == 3 else 19)
+    boxes = []
+    if n <= 3:
+        gap = 190 if n == 2 else 90
+        bw = (w - gap * (n - 1)) / n
+        hts = [fs * 2.0 + min(5, len(e.get("columns") or [])) * fs * 1.75 + 10 for e in ents]
+        y0 = y + max(0, (h - max(hts)) / 2 - 20)
+        for i in range(n):
+            boxes.append((x + i * (bw + gap), y0, bw, hts[i]))
+        links = [(i, i + 1) for i in range(n - 1)]
+    else:
+        bw = (w - 60) / 3
+        hts = [fs * 2.0 + min(5, len(e.get("columns") or [])) * fs * 1.75 + 10 for e in ents]
+        rows_h = max(hts)
+        gy = (h - 3 * rows_h) / 2
+        ys = [y + max(0, gy * 0.5), y + max(0, gy * 0.5) + rows_h + max(10, gy), y + max(0, gy * 0.5) + 2 * (rows_h + max(10, gy))]
+        pos = [(1, 1), (0, 0), (2, 0), (0, 2), (2, 2)]
+        for i in range(n):
+            cx_, ry_ = pos[i]
+            boxes.append((x + cx_ * (bw + 30), ys[ry_], bw, hts[i]))
+        links = [(0, i) for i in range(1, n)]
+    for k, (a_, b_) in enumerate(links):  # links first, boxes drawn over their ends
+        ax, ay, aw, ah = boxes[a_]
+        bx, by, bw_, bh_ = boxes[b_]
+        p1 = (ax + aw / 2, ay + ah / 2)
+        p2 = (bx + bw_ / 2, by + bh_ / 2)
+        d.line([p1, p2], fill=th["accent"], width=6)
+        mx, my = (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2
+        t_ = lab(k)
+        fl = font("bold", 24)
+        tw = d.textlength(t_, font=fl)
+        d.rounded_rectangle([mx - tw / 2 - 10, my - 18, mx + tw / 2 + 10, my + 18], radius=10, fill=mid_bg(th), outline=th["accent"], width=2)
+        d.text((mx, my), t_, font=fl, fill=th["text"], anchor="mm")
+    for e, (bx, by, bw_, bh_) in zip(ents, boxes):
+        _er_box(d, e, th, bx, by, bw_, fs)
+
+
+def _diag_layers(img, d, spec, th, x, y, w, h):
+    layers = [l for l in (spec.get("layers") or []) if isinstance(l, dict) and l.get("label")][:6]
+    n = len(layers)
+    if n < 2:
+        return
+    gap = 14
+    bh = min(120, (h - gap * (n - 1)) / n)
+    y0 = y + max(0, (h - (bh * n + gap * (n - 1))) / 2)
+    for i, l in enumerate(layers):  # first item = foundation = bottom
+        by = y0 + (n - 1 - i) * (bh + gap)
+        col = blend(mid_bg(th), th["accent"], 0.30 + 0.65 * (1 - i / max(1, n - 1)))
+        d.rounded_rectangle([x, by, x + w, by + bh], radius=20, fill=col)
+        fg = _on(col)
+        sub_ = clean(plain(l.get("sub", "")))
+        fl, ll, ls = fit_text(d, clean(plain(l["label"])), "bold", w - 60, bh * (0.5 if sub_ else 0.8), 38, 24, 1.05)
+        fs_, sl_, ss = fit_text(d, sub_, "reg", w - 60, bh * 0.38, 28, 20, 1.1) if sub_ else (None, [], 0)
+        blk = ls * 1.05 + (ss * 1.1 + 4 if sub_ else 0)
+        ty = by + (bh - blk) / 2
+        d.text((x + 30, ty), ll[0], font=fl, fill=fg)
+        if sub_:
+            d.text((x + 30, ty + ls * 1.05 + 4), sl_[0], font=fs_, fill=fg)
+
+
+def render_diagram(img, d, spec, th, x, y, w, h):
+    kind = str(spec.get("type", "")).lower()
+    cap = clean(plain(spec.get("caption", "")))
+    hd = h
+    cl, cs, fc = [], 0, None
+    if cap:
+        fc, cl, cs = fit_text(d, cap, "reg", w, 90, 30, 24, 1.3)
+        hd = h - len(cl) * cs * 1.3 - 24
+    draw = {"venn": _diag_venn, "flow": _diag_flow, "tables": _diag_tables, "bar": _diag_bar, "line": _diag_line,
+            "scatter": _diag_scatter, "hist": _diag_hist, "pie": _diag_pie, "funnel": _diag_funnel,
+            "matrix": _diag_matrix, "er": _diag_er, "layers": _diag_layers}.get(kind)
+    if draw:
+        try:
+            draw(img, d, spec, th, x, y, w, hd)
+        except Exception:  # a malformed diagram must never break the whole slide set
+            pass
+    ty = y + hd + 24
+    for l in cl:
+        d.text((x + w / 2 - d.textlength(l, font=fc) / 2, ty), l, font=fc, fill=th["muted"]); ty += cs * 1.3
+
+
 def make_images(topic, c, template_name):
     th = TEMPLATES[template_name]
     slides = c.get("carousel_slides") or []
@@ -1436,6 +2066,9 @@ def build_docx(topic, c) -> bytes:
                 d.add_paragraph(plain(p_), style="List Bullet")
             if sl["code"]:
                 _mono(d.add_paragraph(sl["code"]))
+            if sl.get("diagram"):
+                dg = sl["diagram"]
+                d.add_paragraph(f"Diagram ({dg.get('type', '')}): " + json.dumps(dg, ensure_ascii=False)[:600])
             for cd in sl.get("cards", []):
                 d.add_paragraph(f"{cd['name']}: {cd['analogy']}" + (f"   [{cd['code']}]" if cd["code"] else ""),
                                 style="List Bullet")
@@ -1678,7 +2311,7 @@ if c.get("reel_script"):
                "Bottom caption": r.get("overlay_bottom", ""), "Show": r.get("visual", "")} for r in c["reel_script"]])
 
 # ---- PNG export
-st.markdown("### 🎨 Slides (PNG)" if c.get("carousel_slides") else "### 🎨 Cover / thumbnail (PNG)")
+st.markdown("### 🎨 Cover + visuals (PNG)" if c.get("reel_script") else "### 🎨 Slides (PNG)")
 tpl_default = TEMPLATE_FOR_CTYPE[applied_theme["ctype"]]
 tpl_pick = st.selectbox("Template", ["Auto"] + list(TEMPLATES), key="tpl",
                         help=f"Auto uses '{tpl_default}' for this content type. Keep templates consistent so followers "

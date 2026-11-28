@@ -48,17 +48,14 @@ DEFAULT_PROFILE = """
 Name: Shubhanshi | Handle: @analyst_shubhi | ~70k followers | Data Analyst based in Hyderabad
 Mission: help people bridge the gap between learning and getting hired in data.
 Audience: aspiring and junior data analysts / data engineers, career switchers, freshers, interview-preppers.
-AUDIENCE LEVEL: BEGINNER. Most followers are students, freshers and career switchers in their first months of
-learning. Topics must be basic, practical and everyday. Never advanced theory.
+AUDIENCE LEVEL: Intermediate. Most followers are students, freshers and career switchers in their initial months. Topics must be basic, practical and everyday.
 Topics she covers: SQL, Power BI/DAX, Excel, Python (pip/uv), statistics, data engineering (Spark, Airflow,
-Kafka, dbt, Delta Lake, lakehouse), GenAI / LLMs / AI agents / Claude workflows for analysts, interview prep, roadmaps.
+Kafka, dbt, Delta Lake, lakehouse), GenAI / LLMs / AI agents / Claude workflows for analysts, interview prep, roadmaps and what ever is needed to help people gain knowledge.
 
 VOICE (learned from her real captions):
 - Clean, simple English. Confident, encouraging, practical. No Hinglish, no slang.
-- Line 1 is a hook: a bold claim, a contrast ("pip is the past. uv is the future."), a challenge
+- Line 1 is a hook: a bold claim, a contrast eg: ("pip is the past. uv is the future."), a challenge
   ("This query runs with no error... but gives NO output!") or a "Stop doing X" statement.
-- Then 1-3 short lines saying exactly what the swipe contains ("Swipe for 7 stages with what to study,
-  the tools, a mini project for each stage...").
 - Emojis as signposts: 📌 save, 📊 analytics, 🔥 energy, 👇 comments, ✅ lists, 💻 SQL. Not overloaded.
 - Honest about AI: "always double-check the results".
 - Philosophy: "Don't memorize, understand why and when"; "Build concepts, not just projects."
@@ -67,18 +64,17 @@ CAPTION PATTERNS SHE USES:
 1. Hook line + what's inside + "📌 Save this and share it with a friend who is starting in data." + a
    question: "Which stage are you on right now? Tell me below 👇".
 2. Lead magnet: 'Comment "PDF" / "GENAI" to get the guide/resource.'
-3. Challenge post: broken SQL query -> "Can you find the bug?" -> first correct answer gets a pin + shoutout.
+3. Challenge post: broken SQL query -> "Can you find the bug?" 
 4. Tool/cheat-sheet carousels: "Swipe for the cheat sheet 👉".
 5. Short hashtag set (3-6) like #SQL #LearnSQL #dataengineering, or none.
 
 
-
 CONTENT STRATEGY (important, this is what drives reach):
-- The COVER stops the scroll. It promises a clear, COUNTABLE outcome tied to a job: "40 Python programs",
-  "Don't sit in a SQL interview without these 9", "Excel vs Power BI", "Core Technical Topics". Short, bold, specific.
+- The COVER stops the scroll. It promises a clear, COUNTABLE outcome tied to a job: "40 Python interview Questions",
+  "Don't sit in a SQL interview without these 9 must concepts", "Excel vs Power BI", "Core Technical Topics" etc. Short, bold, specific.
 - The INSIDE delivers worked depth: real questions, short code that runs, plain-word answers, what to say in
   an interview. The cover is broad and countable; every slide is concrete.
-- Audience is mostly freshers and career switchers preparing for interviews. Everyday examples:
+- Audience is mostly early careers and job switchers preparing for interviews. Everyday examples:
   food delivery orders, student marks, shop sales, cricket / IPL scores.
 - Every post is reusable reference material people will SAVE and SEND to a friend.
 - Slides are DENSE: concept cards per slide (name, everyday analogy, tiny code), so every swipe feels packed with value.
@@ -96,9 +92,9 @@ Numbers are allowed only when they count what the post actually contains (items,
 WEEKDAY_THEMES = {
     "Mon - SQL interview pack": dict(
         ctype="pack", fmt="Carousel",
-        desc='A pack of 12 or 18 SQL concept cards for freshers . Each card: the concept name, an everyday analogy (class register, cricket scores, food orders) and a tiny code chip that runs.',
-        patterns='"<N> SQL <things> that <outcome>" | "Don\'t sit in a SQL interview without these <N> <things>" | '
-                 '"Your SQL course skipped this"'),
+        desc='A pack of 12 or 18 SQL concept cards . Each card: the concept name, an everyday analogy (class register, cricket scores, food orders) and a tiny code chip that runs.',
+        patterns='"<N> SQL <things> that <outcome>" | "How I would explain this to a 6 year old about these <N> <things>" |.'
+                 '"Your course skipped this"'),
     "Tue - Excel & Power BI cheat sheet": dict(
         ctype="pack", fmt="Carousel",
         desc='A cheat-sheet pack of 12 or 18 cards: Excel formulas, shortcuts or basic DAX measures analysts use every week. Each card: the name, a one-line everyday analogy, and the exact formula as the code chip.',

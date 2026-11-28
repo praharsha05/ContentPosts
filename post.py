@@ -2170,7 +2170,7 @@ def render_exports(topic: dict, c: dict, template_name: str, title: str):
 
 
 # ---------------------------- UI ----------------------------
-# greeting_banner()
+greeting_banner()
 st.title("📊 Daily Content Bot - @analyst_shubhi")
 
 if "version" not in st.session_state:

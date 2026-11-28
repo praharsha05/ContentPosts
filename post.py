@@ -1,16 +1,16 @@
 """Daily Instagram content bot for @analyst_shubhi - single-file Streamlit app (Gemini).
 
-v2 - reach-focused rewrite
+v3 - dynamic + reach-focused
+  * Every Generate click is a fresh Gemini call (unique cache nonce) with per-run variety seeds.
   * Covers promise a countable outcome ("*40* Python programs for data jobs"); slides deliver worked depth.
-  * Three locked visual templates mapped to content type (no more 12 random themes).
-  * Weekly plan reweighted: 4 pack days, 1 X-vs-Y, 1 AI reel day, 1 roadmap day.
+  * Three locked visual templates mapped to content type.
   * Pack posts are built from structured items, so the cover count always matches the slides,
     and the same items become a lead-magnet .docx ("Comment PDF").
   * Reel scripts include big on-screen caption overlays (top/bottom).
-  * Real fonts: drop TTFs into a ./fonts folder (see FONT_FILES). Falls back to DejaVu.
+  * Real fonts: drop TTFs into a ./fonts folder (see FONT_FILES). Falls back to DejaVu. Diagnostics panel in the UI.
   * Topic history is saved to a JSON file so topics do not repeat after a restart.
 """
-import io, json, math, os, re, zipfile, datetime as dt
+import io, json, math, os, random, re, uuid, zipfile, datetime as dt
 from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -129,7 +129,41 @@ WEEKDAY_THEMES = {
              "output to finish.",
         patterns='"<Tool> in <N> days, *job-ready*" | "Analyst to data scientist in <N> days. The exact order"'),
 }
-TEMPLATE_FOR_CTYPE = {"pack": "Interview Pack", "versus": "Interview Pack", "ai": "Interview Pack", "plan": "Interview Pack"}
+TEMPLATE_FOR_CTYPE = {"pack": "Interview Pack", "versus": "Explainer", "ai": "Explainer", "plan": "Plan"}
+
+# Variety seeds: a few random directions are offered to the model on every run so topics keep changing.
+SEEDS = {
+    "Mon - SQL interview pack": ["joins", "GROUP BY and HAVING", "NULL handling", "window functions", "CASE WHEN",
+        "subqueries vs CTEs", "string and date functions", "finding duplicates", "UNION vs JOIN", "top-N per group",
+        "running totals", "self joins", "DISTINCT and COUNT", "WHERE vs HAVING"],
+    "Tue - Excel & Power BI cheat sheet": ["lookup formulas", "text formulas", "date formulas", "pivot tables",
+        "conditional formatting", "basic DAX measures", "time intelligence DAX", "data cleaning shortcuts",
+        "choosing charts", "keyboard shortcuts", "logical formulas (IF, IFS)", "SUMIFS / COUNTIFS family"],
+    "Wed - Data Analyst vs ...": ["Business Analyst", "Data Engineer", "Data Scientist", "BI Developer",
+        "Financial Analyst", "MIS Executive", "Product Analyst", "Marketing Analyst", "Operations Analyst"],
+    "Thu - Python & pandas pack": ["loading data", "filtering rows", "groupby", "missing values", "merge and join",
+        "string cleaning", "datetime handling", "sorting and ranking", "pivot_table", "apply and lambda",
+        "reading Excel and JSON", "basic Python for analysts"],
+    "Fri - AI for analysts (face reel)": ["writing SQL with AI", "debugging a query with AI", "Excel formulas with AI",
+        "cleaning messy data with AI", "explaining a dashboard to a manager", "interview prep with AI",
+        "checking AI answers", "summarising a CSV with AI", "learning a new tool faster"],
+    "Sat - Interview Q&A pack": ["statistics basics", "SQL concepts", "Excel scenarios", "KPIs and metrics",
+        "data cleaning", "dashboard design", "behavioural questions", "case-study questions",
+        "Power BI basics", "Python basics", "resume and project questions"],
+    "Sun - Roadmap / N-day plan": ["SQL in 30 days", "Power BI in 30 days", "Python for analysts in 21 days",
+        "Excel in 21 days", "statistics in 14 days", "interview prep in 15 days", "first portfolio project in 14 days"],
+}
+
+
+def variety_block(theme_name, theme):
+    pool = SEEDS.get(theme_name, [])
+    seeds = random.sample(pool, k=min(3, len(pool)))
+    pats = [x.strip() for x in theme["patterns"].replace("*", "").split("|") if x.strip()]
+    pat = random.choice(pats) if pats else ""
+    return ("\n\nVARIETY (important): do NOT pick the most obvious topic. Candidate directions for today: "
+            + ", ".join(seeds) + ". Choose one of them or something equally different from the used topics. "
+            + (f"Use this cover title pattern: {pat}. " if pat else "")
+            + f"Variation code: {uuid.uuid4().hex[:8]}.\n")
 # ==============================================================================
 
 
@@ -220,7 +254,7 @@ def llm_json(system: str, user: str):
         client = genai.Client(api_key=api_key)
     cfg = types.GenerateContentConfig(
         system_instruction=system, response_mime_type="application/json",
-        temperature=0.8, max_output_tokens=24000,  # headroom: thinking tokens count toward this limit
+        temperature=1.0, max_output_tokens=24000,  # headroom: thinking tokens count toward this limit
     )
     last = None
     for model in model_chain():
@@ -479,6 +513,7 @@ def generate_pack(profile, used_topics, theme_name, theme, level):
     """ONE Gemini request that returns both the topic and the full content pack."""
     fmt = theme["fmt"]
     u1 = build_topic_prompt(profile, used_topics, theme_name, theme, level, fmt)
+    u1 += variety_block(theme_name, theme)
     u2 = build_content_prompt(profile, theme, level, fmt)
     system = ("You are a senior content strategist and writer for a data-analytics Instagram creator. "
               "Your covers stop the scroll; your insides are accurate, worked and beginner-friendly. "
@@ -2111,9 +2146,10 @@ def topic_history() -> list:
     return _load_history()
 
 
-@st.cache_data(show_spinner=False)
-def plan_for(day: str, version: int, profile: str, theme_name: str, level: str, fmt_pick: str):
-    """Cached per day: reopening the app today reuses the plan; 'version' forces a new one."""
+@st.cache_data(show_spinner=False, max_entries=20)
+def plan_for(day: str, nonce: str, profile: str, theme_name: str, level: str, fmt_pick: str):
+    """Cached per click: 'nonce' is unique for every Generate / Different topic click, so a new click always calls
+    Gemini, while reruns caused by download buttons reuse the same result."""
     theme = dict(WEEKDAY_THEMES[theme_name])
     if fmt_pick != "Auto":
         theme["fmt"] = fmt_pick
@@ -2139,6 +2175,8 @@ st.title("📊 Daily Content Bot - @analyst_shubhi")
 
 if "version" not in st.session_state:
     st.session_state.version = 0
+if "nonce" not in st.session_state:
+    st.session_state.nonce = ""
 if "applied" not in st.session_state:
     st.session_state.applied = None
 
@@ -2150,12 +2188,12 @@ def friendly_error(e: Exception) -> str:
         wait = f" Google says retry in about {m.group(1)}." if m else ""
         return ("**Gemini free-tier limit reached** (about 20 requests per day per model)." + wait +
                 "\n\nOptions: wait and click **Try again**; add more models in Secrets, e.g. "
-                '`GEMINI_MODELS = "gemini-3.5-flash,gemini-3.7-flash,gemini-2.5-flash"` (each has its own free quota); '
+                '`GEMINI_MODELS = "gemini-2.5-flash,gemini-2.5-flash-lite"` (each has its own free quota); '
                 "or enable billing in Google AI Studio (a post costs a fraction of a cent).")
     if "TIMEOUT" in t:
         return ("**Gemini took too long to answer** (over 100 seconds). This is usually temporary. "
                 "Click **Try again**. If it keeps happening, switch to a faster model in Secrets, e.g. "
-                '`GEMINI_MODELS = "gemini-2.5-flash,gemini-3.5-flash"`.')
+                '`GEMINI_MODELS = "gemini-2.5-flash,gemini-2.5-flash-lite"`.')
     return f"Generation failed: {t}"
 
 
@@ -2182,6 +2220,7 @@ if st.session_state.applied is None:  # nothing generated yet: wait for the butt
     if st.button("✨ Generate", type="primary", width="stretch"):
         st.session_state.applied = current
         st.session_state.version += 1
+        st.session_state.nonce = uuid.uuid4().hex
         st.rerun()
     st.stop()
 if current != st.session_state.applied:
@@ -2189,15 +2228,17 @@ if current != st.session_state.applied:
     if st.button("Generate with new settings", type="primary"):
         st.session_state.applied = current
         st.session_state.version += 1
+        st.session_state.nonce = uuid.uuid4().hex
         st.rerun()
 
 p_, t_, l_, f_ = st.session_state.applied
-key = (today, st.session_state.version, p_, t_, l_, f_)
+key = (today, st.session_state.nonce, p_, t_, l_, f_)
 
 if st.session_state.get("err_key") == key:  # failed earlier: do NOT auto-retry (saves quota)
     st.error(st.session_state.get("err_msg", "Generation failed."))
     if st.button("Try again"):
         st.session_state.err_key = None
+        st.session_state.nonce = uuid.uuid4().hex  # new nonce, otherwise the cache could replay the failure
         st.rerun()
     st.stop()
 
@@ -2210,6 +2251,7 @@ except Exception as e:
     st.error(st.session_state.err_msg)
     if st.button("Try again"):
         st.session_state.err_key = None
+        st.session_state.nonce = uuid.uuid4().hex
         st.rerun()
     st.stop()
 
@@ -2241,6 +2283,7 @@ b1.download_button(
 if b2.button("🔄 Different topic", width="stretch"):
     st.session_state.applied = current
     st.session_state.version += 1
+    st.session_state.nonce = uuid.uuid4().hex
     st.rerun()
 if resource_bytes:
     kw = c.get("lead_magnet_keyword") or "PDF"
@@ -2271,6 +2314,13 @@ if not emoji_available():
     st.info("Card icons need a colour emoji font. Streamlit Cloud: add a file named packages.txt containing "
             "fonts-noto-color-emoji to your repo. Mac: works automatically. Elsewhere: put NotoColorEmoji.ttf in fonts/. "
             "Until then the cards are drawn without icons.")
+with st.expander("🔤 Font diagnostics"):
+    for d_ in _font_dirs():
+        st.write(f"`{d_}` exists: {d_.exists()}" + (f" -> {sorted(q.name for q in d_.glob('*.ttf'))}" if d_.exists() else ""))
+    for k_ in FONT_FILES:
+        fp_, fb_ = _font_path(k_)
+        st.write(f"**{k_}** -> `{fp_}` ({'FALLBACK' if fb_ else 'OK'})")
+    st.write(f"Colour emoji font: {'OK' if emoji_available() else 'NOT FOUND'}")
 files, zip_bytes, pdf_bytes = render_exports(topic, c, template_name, post_title)
 slug = template_name.lower().replace(" ", "_")
 dl_zip, dl_pdf = st.columns(2)

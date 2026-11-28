@@ -95,7 +95,8 @@ WEEKDAY_THEMES = {
         ctype="pack", fmt="Carousel",
         desc="detailed explanation of each decided topic"
         # patterns='"<N> SQL <things> that <outcome>" | "Don\'t sit in a SQL interview without these <N> <things>" | '
-        #          '"Your SQL course skipped this"'),
+        #          '"Your SQL course skipped this"'
+    ),
     "Tue - Excel & Power BI cheat sheet": dict(
         ctype="pack", fmt="Carousel",
         desc="A cheat-sheet pack of 6-9 Excel formulas, shortcuts or basic DAX measures analysts use every week. "

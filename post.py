@@ -77,7 +77,7 @@ CONTENT STRATEGY (important, this is what drives reach):
 - Audience is mostly early careers and job switchers preparing for interviews. Everyday examples:
   food delivery orders, student marks, shop sales, cricket / IPL scores.
 - Every post is reusable reference material people will SAVE and SEND to a friend.
-- Slides are DENSE: concept cards per slide (name, everyday analogy, tiny code), so every swipe feels packed with value.
+
 
 AVOID: invented statistics, salary numbers, "X% of interviews" claims, tool bashing, get-rich-quick tone.
 Numbers are allowed only when they count what the post actually contains (items, days, slides).
@@ -184,7 +184,7 @@ def greeting_banner():
         msg, icons = "Good Night Indu, Sweet Dreams !", "🌙 ⭐ 🧸 🕯️ ☕ 🛏️ 😴"
         bg, fg = "linear-gradient(90deg,#1e1b4b,#312e81,#1e1b4b)", "#e0e7ff"
 
-    item = f"{icons} &nbsp; <b>{msg}</b> &nbsp; {icons} &nbsp;&nbsp;&nbsp;&nbsp;"
+    item = f"{icons} &nbsp; <b>{msg}</b>  &nbsp;&nbsp;&nbsp;"
     track = item * 3
     # keep the HTML flush-left, otherwise Markdown treats indented lines as a code block
     html = f"""<style>

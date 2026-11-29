@@ -23,7 +23,7 @@ try:
     from docx.shared import Pt
     from google import genai
     from google.genai import types
-    from PIL import Image, ImageChops, ImageDraw, ImageFont
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 except ModuleNotFoundError as e:  # Streamlit Cloud hides the real error, so show it here
     missing = (e.name or "").split(".")[0]
     st.error(f"Missing Python package: **{e.name}**  (pip name: `{PIP_NAMES.get(missing, missing)}`)")
@@ -122,6 +122,13 @@ WEEKDAY_THEMES = {
         desc='A pack of 12 or 18 common fresher interview questions on statistics, analytics basics, Excel or SQL concepts. Each card: the question in 3-6 words, a plain-word model answer, and a tiny example if useful.',
         patterns='"Don\'t sit in a data analyst interview without these <N> answers" | '
                  '"<N> interview questions that feel easy until you answer them"'),
+    "Any day - Skills deck (reference style)": dict(
+        ctype="deck", fmt="Carousel",
+        desc="A deep-dive carousel in the premium reference look: poster cover, a why-it-matters slide, a skill-map "
+             "diagram, then one full slide per skill (what it is, why you need it, a tested example, 3 things to learn, "
+             "a common mistake, what to say in an interview, one thing to do today) and a closing plan. 10-13 slides.",
+        patterns='"Don\'t just learn <tool>. These <N> skills matter too" | "<N> <tool> skills every fresher needs" | '
+                 '"<N> things interviewers expect you to know about <topic>"'),
     "Sun - Roadmap / N-day plan": dict(
         ctype="plan", fmt="Carousel",
         desc="A realistic beginner roadmap or N-day plan (SQL in 30 days, Power BI in 30 days, Python for analysts "
@@ -129,7 +136,7 @@ WEEKDAY_THEMES = {
              "output to finish.",
         patterns='"<Tool> in <N> days, *job-ready*" | "Analyst to data scientist in <N> days. The exact order"'),
 }
-TEMPLATE_FOR_CTYPE = {"pack": "Interview Pack", "versus": "Explainer", "ai": "Explainer", "plan": "Plan"}
+TEMPLATE_FOR_CTYPE = {"pack": "Interview Pack", "versus": "Explainer", "ai": "Explainer", "plan": "Plan", "deck": "Deep Dive"}
 
 # Variety seeds: a few random directions are offered to the model on every run so topics keep changing.
 SEEDS = {
@@ -150,6 +157,9 @@ SEEDS = {
     "Sat - Interview Q&A pack": ["statistics basics", "SQL concepts", "Excel scenarios", "KPIs and metrics",
         "data cleaning", "dashboard design", "behavioural questions", "case-study questions",
         "Power BI basics", "Python basics", "resume and project questions"],
+    "Any day - Skills deck (reference style)": ["AI skills for SQL people", "SQL skills beyond SELECT", "Excel skills for analysts",
+        "Power BI skills", "Python skills for analysts", "analytical thinking skills", "interview skills for analysts",
+        "data cleaning skills", "dashboard design skills", "statistics skills for analysts"],
     "Sun - Roadmap / N-day plan": ["SQL in 30 days", "Power BI in 30 days", "Python for analysts in 21 days",
         "Excel in 21 days", "statistics in 14 days", "interview prep in 15 days", "first portfolio project in 14 days"],
 }
@@ -161,14 +171,14 @@ def seed_history() -> list:
     return []
 
 
-def variety_block(theme_name, theme):
+def variety_block(theme_name, theme, custom=""):
     """Python picks the focus area (not the model), avoiding the recently used ones. Returns (prompt text, focus)."""
     pool = SEEDS.get(theme_name, [])
     used = seed_history()
     recent = used[-max(1, len(pool) // 2):]
     fresh = [x for x in pool if x not in recent] or pool
-    pick = random.choice(fresh) if fresh else ""
-    if pick:
+    pick = custom.strip() or (random.choice(fresh) if fresh else "")
+    if pick and not custom.strip():
         used.append(pick)
     pats = [x.strip() for x in theme["patterns"].replace("*", "").split("|") if x.strip()]
     pat = random.choice(pats) if pats else ""
@@ -199,7 +209,7 @@ def greeting_banner():
         msg, icons = "Good Night Indu, Sweet Dreams !", "🌙 ⭐ 🧸 🕯️ ☕ 🛏️ 😴"
         bg, fg = "linear-gradient(90deg,#1e1b4b,#312e81,#1e1b4b)", "#e0e7ff"
 
-    item = f"{icons} &nbsp; <b>{msg}</b> &nbsp;&nbsp;&nbsp;"
+    item = f"{icons} &nbsp; <b>{msg}</b> &nbsp; {icons} &nbsp;&nbsp;&nbsp;&nbsp;"
     track = item * 3
     # keep the HTML flush-left, otherwise Markdown treats indented lines as a code block
     html = f"""<style>
@@ -396,6 +406,39 @@ No salary or demand numbers.""",
 - points = exactly 3 strings: "Learn: ...", "Practice: ...", "Finish: ..." (the small output to complete).
 - callout = the mini deliverable, max 12 words.
 - The plan must be realistic for 1-2 hours a day. No job or salary guarantees.""",
+    "deck": """STRUCTURE (Carousel DEEP-DIVE DECK). The app lays out every slide itself; you return ONE "deck" object. Do NOT
+return "slides", "items" or "diagrams". "skills" = exactly item_count entries, easiest first, each a DIFFERENT idea a fresher
+can learn and mention in an interview. Fields (limits in brackets):
+ "label": header text, ALL CAPS, max 5 words (e.g. "AI SKILLS FOR SQL PEOPLE"),
+ "unit": ALL CAPS, 1-2 words, used as "<UNIT> 3 OF 9" (e.g. "AI SKILL", "SQL TOPIC", "EXCEL TRICK"),
+ "intro": {"kicker": 3-5 words CAPS, "title": max 9 words, 1-2 words in *asterisks* (shown as blue italics),
+           "cards": [3 x {"title": max 4 words, "text": max 18 words}],
+           "left_label": 2-3 words CAPS (e.g. "YESTERDAY'S FRESHER"), "left_points": [3 x max 6 words],
+           "right_label": 2-3 words CAPS, "right_points": [3 x max 6 words],
+           "shift_tag": 2 words CAPS ("THE SHIFT"), "shift": max 22 words},
+ "hub": {"kicker": 3-5 words CAPS, "title": max 9 words (*asterisks* allowed), "center": 1-2 words,
+         "spokes": [one label per skill, max 2 words, same order as skills], "caption": max 20 words},
+ "skills": [{"name": max 3 words, "tag": 2-4 words CAPS (e.g. "LEARN IN 1 DAY"), "what": max 18 words,
+             "why_label": 3-5 words CAPS, "why": max 26 words,
+             "panels": [1 to 3 x {"label": 2-5 words CAPS, "tone": "weak"|"good"|"info"|"neutral",
+                                  "code": max 6 lines, each max 32 characters, real line breaks,
+                                  "result": optional output, max 4 lines, each max 30 characters,
+                                  "note": optional, max 12 words}],
+             "learn": [3 x max 7 words], "mistake": max 14 words,
+             "interview": first-person line to say in an interview, max 20 words,
+             "today": one action to do today, max 18 words, "tool": max 8 words}],
+ "closing": {"kicker": e.g. "YOUR 14-DAY PLAN", "title": max 8 words (*asterisks* allowed),
+             "cards": [3 x {"title": max 4 words (e.g. "Days 1-5"), "text": max 18 words}],
+             "shift_tag": "NEXT STEP", "shift": max 20 words}
+PANELS: the first two panels are shown side by side (usually weak/before, then good/after); a third panel is full width
+(usually the output). Code and results must be correct and runnable on tiny everyday sample data. No invented statistics.
+COVER OVERRIDE (replaces the COVER RULES above for this deck): cover.lines = 4 to 6 lines, max 12 words in total.
+Styles: "big" (huge dark, ALL CAPS, 1-2 words), "hero" (the ONE keyword in huge blue, ALL CAPS, may end with a full stop),
+"small" (normal sentence-case line), "pill" (white text on a dark bar, 2 words). Example:
+[{"t":"DON'T","s":"big"},{"t":"JUST LEARN","s":"big"},{"t":"SQL.","s":"hero"},{"t":"These","s":"small"},
+ {"t":"AI skills","s":"pill"},{"t":"are equally important.","s":"small"}]
+cover.subtitle: max 8 words, drawn on the cover, e.g. "9 skills \u00b7 tested examples \u00b7 14-day plan"; any number must match
+the deck. cover.badge: "".""",
     "reel": """STRUCTURE (talking-head Reel, 30-45 seconds). Return "reel_script": 6-8 beats.
 Each beat: {"time": "0-3s", "visual": str, "voiceover": str, "overlay_top": str, "overlay_bottom": str}
 - voiceover: the full spoken line, simple words.
@@ -409,6 +452,7 @@ Return "slides": [].""",
 
 CONTENT_FIELDS = {
     "pack": '"item_label": str, "deck_title": str, "hero_icon": str,\n "items": [{"name": str, "analogy": str, "code": str, "icon": str, "tip": str}],\n "diagrams": [object],',
+    "deck": '"deck": object (see STRUCTURE),',
     "reel": '"reel_script": [{"time": str, "visual": str, "voiceover": str, "overlay_top": str, "overlay_bottom": str}],\n "diagrams": [object],',
 }
 
@@ -417,7 +461,8 @@ def count_rule(theme, fmt):
     if fmt == "Reel":
         return "0"
     return {"pack": "12 or 18 (default 12): the number of concept cards, 6 per slide; the cover will promise exactly this number",
-            "plan": "an integer from 5 to 7: the number of phases", }.get(theme["ctype"], "0")
+            "plan": "an integer from 5 to 7: the number of phases",
+            "deck": "6 or 9 (default 6): the number of skills; the cover and the skill map must match", }.get(theme["ctype"], "0")
 
 
 def build_topic_prompt(profile, used, theme_name, theme, level, fmt):
@@ -454,7 +499,8 @@ def build_content_prompt(profile, theme, level, fmt):
     key = "reel" if fmt == "Reel" else theme["ctype"]
     fields = CONTENT_FIELDS.get(key, '"slides": [' + SLIDE_SCHEMA + '],')
     struct = STRUCT[key] + ("\n\n" + SLIDE_RULES if key in ("versus", "ai", "plan") else "")
-    struct += "\n\n" + DIAGRAM_SPEC
+    if key != "deck":
+        struct += "\n\n" + DIAGRAM_SPEC
     user = """
 CREATOR PROFILE:
 __PROFILE__
@@ -524,11 +570,11 @@ JSON schema (return exactly these keys):
         .replace("__STRUCT__", struct).replace("__FIELDS__", fields)
 
 
-def generate_pack(profile, used_topics, theme_name, theme, level):
+def generate_pack(profile, used_topics, theme_name, theme, level, custom=""):
     """ONE Gemini request that returns both the topic and the full content pack."""
     fmt = theme["fmt"]
     u1 = build_topic_prompt(profile, used_topics, theme_name, theme, level, fmt)
-    vtext, focus = variety_block(theme_name, theme)
+    vtext, focus = variety_block(theme_name, theme, custom)
     u1 += vtext
     u2 = build_content_prompt(profile, theme, level, fmt)
     system = ("You are a senior content strategist and writer for a data-analytics Instagram creator. "
@@ -568,7 +614,7 @@ def normalize_slide(sl, i=1):
         layout = "code" if sl.get("type") == "code" else ("cover" if i == 1 else "points")
     if layout == "cards":
         layout = "points"
-    if layout not in ("cover", "points", "code", "compare", "qa", "grid", "diagram"):
+    if layout not in ("cover", "points", "code", "compare", "qa", "grid", "diagram", "dd_cover", "dd_cards", "dd_hub", "dd_skill"):
         layout = "points"
     points = [str(p) for p in (sl.get("points") or []) if str(p).strip()]
     code = sl.get("code") or (sl.get("body") if layout == "code" else "") or ""
@@ -586,6 +632,7 @@ def normalize_slide(sl, i=1):
                 cards=[dict(name=str(x.get("name") or x.get("q") or ""), analogy=str(x.get("analogy") or ""),
                             code=str(x.get("code") or ""), icon=str(x.get("icon") or "").strip())
                        for x in (sl.get("cards") or []) if isinstance(x, dict)],
+                dd=sl.get("dd") if isinstance(sl.get("dd"), dict) else {},
                 slide=sl.get("slide", i))
 
 
@@ -752,7 +799,7 @@ def finalize_content(topic, c, theme, fmt):
     if not isinstance(c, dict):
         raise ValueError("Gemini returned an unexpected response. Click Try again.")
     cov = c.get("cover") if isinstance(c.get("cover"), dict) else {}
-    lines = [dict(t=str(x.get("t", "")).strip(), s=(x.get("s") if x.get("s") in ("big", "pill", "num") else "big"))
+    lines = [dict(t=str(x.get("t", "")).strip(), s=(x.get("s") if x.get("s") in ("big", "pill", "num", "hero", "small") else "big"))
              for x in (cov.get("lines") or []) if isinstance(x, dict) and str(x.get("t", "")).strip()]
     if not lines:
         lines = lines_from_title(cov.get("title") or c.get("post_title") or topic.get("topic", ""))
@@ -765,12 +812,16 @@ def finalize_content(topic, c, theme, fmt):
     days = re.sub(r"\D", "", str(cov.get("badge", "")))
     if theme["ctype"] == "plan" and days and not any(l["s"] == "num" for l in lines):
         lines.insert(0, dict(t=f"{days} DAYS", s="num"))
-    lines = lines[:5]
+    lines = lines[:6 if theme["ctype"] == "deck" else 5]
     title = " ".join(l["t"] for l in lines)
     c["cover"] = dict(lines=lines, title=title, subtitle=str(cov.get("subtitle", "")), badge=str(cov.get("badge", "")))
     c["cover_text"] = plain(title)
     slides = []
-    if fmt == "Carousel":
+    if fmt == "Carousel" and theme["ctype"] == "deck":
+        body = build_deck_slides(c)
+        cover = normalize_slide(dict(layout="dd_cover", lines=lines, title=title, subtitle=str(cov.get("subtitle", ""))), 1)
+        slides = [cover] + body
+    elif fmt == "Carousel":
         body = build_pack_slides(c) if items else [normalize_slide(s, i + 2) for i, s in enumerate(c.get("slides") or [])]
         if not body:
             raise ValueError("Gemini returned no slides. Click Try again.")
@@ -809,6 +860,13 @@ TEMPLATES = {
         title_font="serif", cover_caps=False, cover_max=150, cover_lh=1.14,
         code_bg=(41, 37, 36), code_text=(245, 245, 244), kw=(251, 146, 60), st=(134, 239, 172),
         num=(253, 224, 71), cm=(150, 143, 138)),
+    # premium reference look (poster cover, skill-map, one full slide per skill) - for skills decks
+    "Deep Dive": dict(
+        bg=((250, 249, 246), (243, 244, 250)), text=(17, 20, 38), muted=(98, 102, 118),
+        accent=(59, 91, 245), hl=(59, 91, 245), title_color=(17, 20, 38),
+        title_font="serif", cover_caps=False, cover_max=190, cover_lh=1.06,
+        code_bg=(242, 241, 237), code_text=(40, 44, 60), kw=(59, 91, 245), st=(28, 105, 66),
+        num=(184, 72, 30), cm=(140, 140, 140)),
     # dark card, orange day badge - for roadmaps / N-day plans
     "Plan": dict(
         bg=((24, 24, 27), (39, 39, 42)), text=(250, 250, 250), muted=(161, 161, 170),
@@ -834,7 +892,15 @@ FONT_FILES = {
     "mono": ["JetBrainsMono-Regular.ttf", "RobotoMono-Regular.ttf"],
     "monob": ["JetBrainsMono-Bold.ttf", "RobotoMono-Bold.ttf"],
     "hand": ["Kalam-Regular.ttf", "PatrickHand-Regular.ttf", "Caveat-Regular.ttf"],
+    # Deep Dive template (reference look). Missing files fall back to the kinds in KIND_FALLBACK.
+    "ui": ["Inter-Regular.ttf", "Inter_18pt-Regular.ttf", "Inter_24pt-Regular.ttf"],
+    "uib": ["Inter-SemiBold.ttf", "Inter-Bold.ttf", "Inter_18pt-SemiBold.ttf", "Inter_24pt-SemiBold.ttf"],
+    "heavy": ["Inter-Black.ttf", "Inter-ExtraBold.ttf", "Inter_18pt-Black.ttf", "Inter_24pt-Black.ttf"],
+    "serif2": ["InstrumentSerif-Regular.ttf"],
+    "serif2i": ["InstrumentSerif-Italic.ttf"],
 }
+KIND_FALLBACK = {"ui": "reg", "uib": "bold", "heavy": "bold", "serif2": "serif", "serif2i": "serif"}
+BASE_KINDS = ("display", "serif", "bold", "reg", "mono", "monob", "hand")
 FALLBACK_FONT = {"display": "DejaVuSans-Bold.ttf", "serif": "DejaVuSerif-Bold.ttf", "bold": "DejaVuSans-Bold.ttf",
                  "reg": "DejaVuSans.ttf", "mono": "DejaVuSansMono.ttf", "monob": "DejaVuSansMono-Bold.ttf",
                  "hand": "DejaVuSans.ttf"}
@@ -859,6 +925,8 @@ def _font_path(kind: str):
             p = d / name
             if p.exists():
                 return str(p), False
+    if kind in KIND_FALLBACK:
+        return _font_path(KIND_FALLBACK[kind])[0], True
     for d in dirs:
         p = d / FALLBACK_FONT[kind]
         if p.exists():
@@ -868,7 +936,7 @@ def _font_path(kind: str):
 
 def fonts_missing():
     """Font kinds that fell back to DejaVu (so the UI can warn once)."""
-    return [k for k in FONT_FILES if _font_path(k)[1]]
+    return [k for k in BASE_KINDS if _font_path(k)[1]]
 
 
 @lru_cache(maxsize=None)
@@ -1251,6 +1319,8 @@ def draw_arrow(d, x_right, y_mid, color):
 
 
 def render_slide(sl, idx, total, th):
+    if sl["layout"] in DD_LAYOUTS:
+        return render_dd(sl, idx, total)
     img = gradient(*th["bg"])
     d = ImageDraw.Draw(img)
     cw = W - 2 * M
@@ -2012,6 +2082,505 @@ def pdf_from_pngs(files, title="Instagram carousel"):
         buf = io.BytesIO()
         pages[0].save(buf, "PDF", **kw)
     return buf.getvalue()
+# ---------------------------- Deep Dive template (reference-style decks) ----------------------------
+# Layouts: dd_cover (poster), dd_cards (3 bar cards + compare + banner), dd_hub (skill-map diagram),
+# dd_skill (what / why / tested example / learn 3 / mistake / interview / start today).
+DD_LAYOUTS = ("dd_cover", "dd_cards", "dd_hub", "dd_skill")
+DD = dict(
+    ink=(17, 20, 38), muted=(98, 102, 118), blue=(59, 91, 245), teal=(40, 120, 108), orange=(184, 72, 30),
+    line=(222, 223, 230), code=(242, 241, 237), dark=(16, 20, 40),
+    red=((252, 231, 231), (160, 35, 35)), green=((222, 244, 232), (28, 105, 66)),
+    info=((226, 232, 255), (44, 76, 196)), neutral=((236, 236, 240), (90, 94, 110)),
+    solid=((59, 91, 245), (255, 255, 255)))
+DD_ACCENTS = [DD["blue"], DD["teal"], DD["orange"]]
+DD_TONE = {"weak": "red", "bad": "red", "red": "red", "good": "green", "ok": "green", "green": "green",
+           "info": "info", "blue": "info", "neutral": "neutral", "solid": "solid"}
+DD_RESULT_BG = {"red": (252, 234, 234), "green": (228, 244, 236), "info": (230, 237, 255),
+                "neutral": (242, 241, 237), "solid": (230, 237, 255)}
+
+
+def _dd_bg():
+    img = Image.new("RGB", (W, H), (250, 249, 246))
+    mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(mask).ellipse([W - 640, -520, W + 520, 460], fill=130)
+    mask = mask.filter(ImageFilter.GaussianBlur(130))
+    img.paste(Image.new("RGB", (W, H), (233, 236, 252)), (0, 0), mask)
+    return img
+
+
+def _dd_card(d, x, y, w, h, fill=(255, 255, 255), radius=22, outline=(232, 232, 238)):
+    x, y, w, h = int(x), int(y), int(w), int(h)
+    for off, col in ((7, (241, 241, 245)), (4, (235, 235, 240)), (2, (228, 228, 235))):
+        d.rounded_rectangle([x, y + off, x + w, y + h + off], radius=radius, fill=col)
+    d.rounded_rectangle([x, y, x + w, y + h], radius=radius, fill=fill, outline=outline, width=2)
+
+
+def _dd_text(d, text, kind, size, x, y, w, color, lh=1.3, draw=True):
+    text = clean(plain(text))
+    if not text.strip():
+        return 0
+    f = font(kind, max(10, int(size)))
+    lines = wrap(d, text, f, w)
+    if draw:
+        ty = y
+        for l in lines:
+            d.text((x, ty), l, font=f, fill=color)
+            ty += size * lh
+    return len(lines) * size * lh
+
+
+def _dd_label(d, text, x, y, size, color, draw=True, track=1.6):
+    f = font("uib", max(10, int(size)))
+    t = clean(plain(text)).upper()
+    if draw:
+        cx = x
+        for ch in t:
+            d.text((cx, y), ch, font=f, fill=color)
+            cx += d.textlength(ch, font=f) + track
+    return size * 1.35
+
+
+def _dd_chip(d, text, x, y, size, tone, draw=True):
+    bg, fg = DD[DD_TONE.get(str(tone).lower(), "neutral")]
+    f = font("uib", max(10, int(size)))
+    t = clean(plain(text)).upper()
+    tw = sum(d.textlength(ch, font=f) + 1.2 for ch in t)
+    pw, ph = tw + size * 1.1, size * 1.9
+    if draw:
+        d.rounded_rectangle([x, y, x + pw, y + ph], radius=8, fill=bg)
+        cx = x + size * 0.55
+        for ch in t:
+            d.text((cx, y + (ph - size) / 2 - 2), ch, font=f, fill=fg)
+            cx += d.textlength(ch, font=f) + 1.2
+    return pw, ph
+
+
+def _dd_title(d, text, x, y, w, max_h, start, minimum, draw=True, color=None, hl=None):
+    """Serif title; *words* in asterisks become blue italics. Returns (height, size)."""
+    color, hl = color or DD["ink"], hl or DD["blue"]
+    toks = []
+    for part in re.findall(r"\*[^*]+\*|[^*]+", clean(str(text))):
+        is_hl = part.startswith("*")
+        for k_, wd in enumerate(part.strip("*").split()):
+            glue = (not is_hl) and k_ == 0 and bool(toks) and wd[:1] in ",.;:!?)"
+            toks.append((wd, is_hl, glue))
+    start = max(int(start), minimum)
+    lines, hgt, size, fr, fi, sp = [], 0, start, None, None, 0
+    for size in range(start, minimum - 1, -2):
+        fr, fi = font("serif2", size), font("serif2i", size)
+        sp = d.textlength(" ", font=fr)
+        lines, cur, cw = [], [], 0
+        for wd, h_, gl in toks:
+            ww = d.textlength(wd, font=fi if h_ else fr)
+            add = ww if (not cur or gl) else sp + ww
+            if cur and cw + add > w and not gl:
+                lines.append(cur)
+                cur, cw = [(wd, h_, ww, gl)], ww
+            else:
+                cur.append((wd, h_, ww, gl))
+                cw += add
+        if cur:
+            lines.append(cur)
+        hgt = len(lines) * size * 1.08
+        if hgt <= max_h:
+            break
+    if draw:
+        ty = y
+        for ln in lines:
+            cx = x
+            for k_, (wd, h_, ww, gl) in enumerate(ln):
+                d.text((cx, ty), wd, font=fi if h_ else fr, fill=hl if h_ else color)
+                nxt_glue = k_ + 1 < len(ln) and ln[k_ + 1][3]
+                cx += ww + (0 if nxt_glue else sp)
+            ty += size * 1.08
+    return hgt, size
+
+
+def _dd_frame(d, idx, total, label):
+    f = font("uib", 22)
+    d.text((M, 54), HANDLE.upper(), font=f, fill=DD["muted"])
+    d.text((W / 2, 54), clean(plain(label)).upper()[:34], font=f, fill=DD["muted"], anchor="ma")
+    d.text((W - M, 54), f"{idx:02d} / {total}", font=f, fill=DD["blue"], anchor="ra")
+    d.line([(M, 96), (W - M, 96)], fill=DD["line"], width=2)
+    y, x0, x1 = H - 62, M, W - M - 170
+    step = (x1 - x0) / max(1, total - 1)
+    d.line([(x0, y), (x1, y)], fill=(228, 228, 234), width=3)
+    d.line([(x0, y), (x0 + step * (idx - 1), y)], fill=DD["blue"], width=3)
+    for i in range(total):
+        cx = x0 + step * i
+        d.ellipse([cx - 7, y - 7, cx + 7, y + 7], fill=DD["blue"] if i < idx else (214, 214, 222))
+    ff = font("uib", 20)
+    if idx < total:
+        d.text((W - M - 52, y), "SWIPE", font=ff, fill=DD["muted"], anchor="rm")
+        draw_arrow(d, W - M, y, DD["muted"])
+    else:
+        d.text((W - M, y), "SAVE  |  SHARE", font=ff, fill=DD["muted"], anchor="rm")
+
+
+def _dd_banner(d, tag, text, sub, x, y, w, s, draw=True):
+    pad = int(22 * s)
+    cwid, chh = _dd_chip(d, tag, x + pad, y + pad, 16 * s, "solid", False)
+    tw = w - 2 * pad - cwid - 24
+    h1 = _dd_text(d, text, "uib", 29 * s, 0, 0, tw, (255, 255, 255), 1.25, False)
+    h2 = _dd_text(d, sub, "ui", 20 * s, 0, 0, tw, (176, 181, 205), 1.3, False) if sub else 0
+    hh = 2 * pad + max(chh, h1 + (6 * s + h2 if sub else 0))
+    if draw:
+        d.rounded_rectangle([x, y, x + w, y + hh], radius=22, fill=DD["dark"])
+        _dd_chip(d, tag, x + pad, y + hh / 2 - chh / 2, 16 * s, "solid", True)
+        ty = y + (hh - (h1 + (6 * s + h2 if sub else 0))) / 2
+        _dd_text(d, text, "uib", 29 * s, x + pad + cwid + 24, ty, tw, (255, 255, 255), 1.25, True)
+        if sub:
+            _dd_text(d, sub, "ui", 20 * s, x + pad + cwid + 24, ty + h1 + 6 * s, tw, (176, 181, 205), 1.3, True)
+    return hh
+
+
+def _dd_side(d, label, pts, tone, x, y, w, s, draw):
+    pad = int(20 * s)
+    _, chh = _dd_chip(d, label, x + pad, y + pad, 15 * s, tone, draw)
+    cy = y + pad + chh + 12 * s
+    for p_ in pts:
+        cy += _dd_text(d, p_, "ui", 25 * s, x + pad, cy, w - 2 * pad, DD["ink"], 1.25, draw) + 7 * s
+    return cy - y + pad * 0.5
+
+
+def _dd_cards_pass(d, dd, x, y, w, s, draw):
+    y0, gap = y, 16 * s
+    if dd.get("kicker"):
+        _dd_label(d, dd["kicker"], x, y, 22 * s, DD["blue"], draw)
+        y += 36 * s
+    th_, _ = _dd_title(d, dd.get("title", ""), x, y, w, 250 * s, int(86 * s), 40, draw)
+    y += th_ + 20 * s
+    for k, c_ in enumerate([c_ for c_ in (dd.get("cards") or []) if isinstance(c_, dict)][:3]):
+        pad = int(22 * s)
+        tw = w - 2 * pad - 26
+        h1 = _dd_text(d, c_.get("title", ""), "uib", 34 * s, 0, 0, tw, DD["ink"], 1.2, False)
+        h2 = _dd_text(d, c_.get("text", ""), "ui", 26 * s, 0, 0, tw, DD["muted"], 1.3, False)
+        hh = 2 * pad + h1 + 6 * s + h2
+        if draw:
+            _dd_card(d, x, y, w, hh)
+            d.rounded_rectangle([x + 22, y + pad * 0.8, x + 32, y + hh - pad * 0.8], radius=5, fill=DD_ACCENTS[k % 3])
+            _dd_text(d, c_.get("title", ""), "uib", 34 * s, x + pad + 26, y + pad, tw, DD["ink"], 1.2, True)
+            _dd_text(d, c_.get("text", ""), "ui", 26 * s, x + pad + 26, y + pad + h1 + 6 * s, tw, DD["muted"], 1.3, True)
+        y += hh + gap
+    lp = [str(t) for t in (dd.get("left_points") or [])][:4]
+    rp = [str(t) for t in (dd.get("right_points") or [])][:4]
+    if lp or rp:
+        cw2 = (w - 16) / 2
+        hl_ = _dd_side(d, dd.get("left_label") or "Before", lp, "red", 0, 0, cw2, s, False)
+        hr_ = _dd_side(d, dd.get("right_label") or "After", rp, "green", 0, 0, cw2, s, False)
+        hh = max(hl_, hr_)
+        if draw:
+            _dd_card(d, x, y, cw2, hh)
+            _dd_side(d, dd.get("left_label") or "Before", lp, "red", x, y, cw2, s, True)
+            _dd_card(d, x + cw2 + 16, y, cw2, hh)
+            _dd_side(d, dd.get("right_label") or "After", rp, "green", x + cw2 + 16, y, cw2, s, True)
+        y += hh + gap
+    if dd.get("shift"):
+        y += _dd_banner(d, dd.get("shift_tag") or "The shift", dd["shift"], "", x, y, w, s, draw) + gap
+    return y - y0
+
+
+def _dd_fit(fn, avail):
+    for s in (1.3, 1.25, 1.2, 1.15, 1.1, 1.05, 1.0, .95, .9, .85, .8, .75, .7, .65, .6):
+        if fn(s, False) <= avail:
+            return s
+    return .6
+
+
+def dd_cards(d, dd):
+    x, w, y = M, W - 2 * M, 124
+    s = _dd_fit(lambda sc, dr: _dd_cards_pass(d, dd, x, y, w, sc, dr), H - 110 - y)
+    _dd_cards_pass(d, dd, x, y, w, s, True)
+
+
+def _dd_panel(d, p, x, y, w, s, draw):
+    pad = int(20 * s)
+    iw = w - 2 * pad
+    tk = DD_TONE.get(str(p.get("tone", "neutral")).lower(), "neutral")
+    _, chh = _dd_chip(d, p.get("label", ""), x + pad, y + pad, 15 * s, tk, draw)
+    cy = y + pad + chh + 12 * s
+    csz = max(14, int(21 * s))
+    mono = font("mono", csz)
+    maxch = max(8, int((iw - 28 * s) / d.textlength("M", font=mono)))
+
+    def box(code, bg, cy):
+        lines = _wrap_code(str(code), maxch)
+        bh = len(lines) * csz * 1.32 + 24 * s
+        if draw:
+            d.rounded_rectangle([x + pad, cy, x + pad + iw, cy + bh], radius=10, fill=bg)
+            ly = cy + 12 * s
+            for l in lines:
+                d.text((x + pad + 14 * s, ly), l, font=mono, fill=(40, 44, 60))
+                ly += csz * 1.32
+        return bh
+    code = str(p.get("code") or "").strip("\n")
+    if code:
+        cy += box(code, DD["code"], cy) + 10 * s
+    res = str(p.get("result") or "").strip("\n")
+    if res:
+        cy += box(res, DD_RESULT_BG.get(tk, DD["code"]), cy) + 10 * s
+    if p.get("note"):
+        cy += _dd_text(d, p["note"], "ui", 21 * s, x + pad, cy, iw, DD["muted"], 1.3, draw)
+    return cy - y + pad * 0.5
+
+
+def _dd_skill_pass(d, dd, x, y, w, s, draw):
+    y0, gap = y, 16 * s
+    i, n = int(dd.get("i", 1)), int(dd.get("n", 1))
+    acc = DD_ACCENTS[(i - 1) % 3]
+    cd = int(112 * s)
+    if draw:
+        d.ellipse([x - 8, y - 2, x + cd + 8, y + cd + 14], fill=blend((250, 249, 246), acc, 0.18))
+        d.ellipse([x, y, x + cd, y + cd], fill=acc)
+        d.text((x + cd / 2, y + cd / 2), str(i), font=font("heavy", int(cd * 0.5)), fill=(255, 255, 255), anchor="mm")
+    tx = x + cd + 26
+    tag = f"{dd.get('unit') or 'SKILL'} {i} OF {n}" + (f" \u00b7 {dd['tag']}" if dd.get("tag") else "")
+    _dd_label(d, tag, tx, y + 2, 20 * s, DD["blue"], draw)
+    _dd_title(d, dd.get("name", ""), tx, y + 30 * s, w - cd - 26, cd - 24 * s, int(84 * s), 40, draw)
+    y += cd + 14 + gap
+    # what / why
+    pad = int(24 * s)
+    iw = w - 2 * pad
+    lab = 17 * s
+    t1 = _dd_text(d, dd.get("what", ""), "ui", 28 * s, 0, 0, iw, DD["ink"], 1.28, False)
+    t2 = _dd_text(d, dd.get("why", ""), "ui", 28 * s, 0, 0, iw, DD["ink"], 1.28, False)
+    hh = 2 * pad + (lab * 1.4 + 6 + t1) + (14 + lab * 1.4 + 6 + t2 if t2 else 0)
+    if draw:
+        _dd_card(d, x, y, w, hh)
+        cy = y + pad
+        _dd_label(d, "What it is", x + pad, cy, lab, DD["muted"])
+        cy += lab * 1.4 + 6
+        _dd_text(d, dd.get("what", ""), "ui", 28 * s, x + pad, cy, iw, DD["ink"], 1.28, True)
+        cy += t1 + 14
+        if t2:
+            _dd_label(d, dd.get("why_label") or "Why it matters", x + pad, cy, lab, DD["muted"])
+            _dd_text(d, dd.get("why", ""), "ui", 28 * s, x + pad, cy + lab * 1.4 + 6, iw, DD["ink"], 1.28, True)
+    y += hh + gap
+    # tested example panels
+    panels = [p for p in (dd.get("panels") or []) if isinstance(p, dict)][:3]
+    rows = [panels[:2]] + [[p] for p in panels[2:]] if len(panels) >= 2 else ([panels] if panels else [])
+    for row in rows:
+        k = len(row)
+        pw = (w - 16 * (k - 1)) / k
+        hr = max(_dd_panel(d, p, 0, 0, pw, s, False) for p in row)
+        if draw:
+            for j, p in enumerate(row):
+                px = x + j * (pw + 16)
+                _dd_card(d, px, y, pw, hr)
+                _dd_panel(d, p, px, y, pw, s, True)
+        y += hr + gap
+    # learn 3 things + common mistake
+    learn = [str(t) for t in (dd.get("learn") or [])][:3]
+    lw = int(w * 0.58)
+    mw = w - lw - 16
+    pad = int(22 * s)
+
+    def learn_h(dr, px, py):
+        cy = py + pad
+        _dd_label(d, "Learn these 3 things", px + pad, cy, 16 * s, DD["muted"], dr)
+        cy += 16 * s * 1.4 + 8
+        for k, t in enumerate(learn):
+            if dr:
+                d.text((px + pad, cy), f"{k + 1}.", font=font("uib", int(24 * s)), fill=acc)
+            cy += _dd_text(d, t, "ui", 24 * s, px + pad + 30 * s, cy, lw - 2 * pad - 30 * s, DD["ink"], 1.25, dr) + 6 * s
+        return cy - py + pad * 0.6
+
+    def mistake_h(dr, px, py):
+        cy = py + pad
+        _dd_label(d, "Common mistake", px + pad, cy, 16 * s, DD["red"][1], dr)
+        cy += 16 * s * 1.4 + 8
+        cy += _dd_text(d, dd.get("mistake", ""), "ui", 24 * s, px + pad, cy, mw - 2 * pad, DD["ink"], 1.25, dr)
+        return cy - py + pad * 0.6
+    if learn or dd.get("mistake"):
+        hr = max(learn_h(False, 0, 0), mistake_h(False, 0, 0))
+        if draw:
+            _dd_card(d, x, y, lw, hr)
+            learn_h(True, x, y)
+            _dd_card(d, x + lw + 16, y, mw, hr, fill=(253, 240, 240), outline=(244, 222, 222))
+            mistake_h(True, x + lw + 16, y)
+        y += hr + gap
+    # interview line
+    if dd.get("interview"):
+        q = "\u201c" + clean(plain(dd["interview"])).strip("\"\u201c\u201d") + "\u201d"
+        pad = int(22 * s)
+        qh = _dd_text(d, q, "serif2i", 30 * s, 0, 0, w - 2 * pad - 14, DD["ink"], 1.15, False)
+        hh = 2 * pad + 16 * s * 1.4 + 6 + qh
+        if draw:
+            _dd_card(d, x, y, w, hh)
+            d.rounded_rectangle([x, y + 6, x + 9, y + hh - 6], radius=4, fill=acc)
+            _dd_label(d, "In your interview, say", x + pad + 10, y + pad, 16 * s, DD["muted"])
+            _dd_text(d, q, "serif2i", 30 * s, x + pad + 10, y + pad + 16 * s * 1.4 + 6, w - 2 * pad - 14, DD["ink"], 1.15, True)
+        y += hh + gap
+    # start today
+    if dd.get("today"):
+        y += _dd_banner(d, "Start today", dd["today"], (("Tool: " + str(dd["tool"])) if dd.get("tool") else ""),
+                        x, y, w, s, draw) + gap
+    return y - y0
+
+
+def dd_skill(d, dd):
+    x, w, y = M, W - 2 * M, 118
+    s = _dd_fit(lambda sc, dr: _dd_skill_pass(d, dd, x, y, w, sc, dr), H - 100 - y)
+    _dd_skill_pass(d, dd, x, y, w, s, True)
+
+
+def dd_hub(d, dd):
+    x, w, y = M, W - 2 * M, 124
+    if dd.get("kicker"):
+        _dd_label(d, dd["kicker"], x, y, 22, DD["blue"])
+        y += 36
+    th_, _ = _dd_title(d, dd.get("title", ""), x, y, w, 250, 86, 40)
+    y += th_ + 20
+    cap = dd.get("caption", "")
+    caph = _dd_text(d, cap, "ui", 30, 0, 0, w, DD["muted"], 1.35, False) if cap else 0
+    card_h = max(420, min((H - 110) - y - (caph + 26 if cap else 0), 800))
+    _dd_card(d, x, y, w, card_h, radius=24)
+    cx, cy = x + w / 2, y + card_h / 2
+    spokes = [clean(plain(t)) for t in (dd.get("spokes") or [])][:9]
+    n = len(spokes)
+    Rx, Ry, nr, cr = w * 0.25, card_h * 0.31, 44, 82
+    pts = []
+    for i in range(n):
+        a = math.radians(-90 + 360 * i / max(1, n))
+        pts.append((cx + Rx * math.cos(a), cy + Ry * math.sin(a), math.cos(a), math.sin(a)))
+    for px, py, _, _ in pts:
+        d.line([(cx, cy), (px, py)], fill=(212, 212, 206), width=3)
+    d.ellipse([cx - cr, cy - cr, cx + cr, cy + cr], fill=(255, 255, 255), outline=DD["ink"], width=4)
+    fc, lc, sc = fit_text(d, clean(plain(dd.get("center", ""))), "heavy", 2 * cr - 26, 2 * cr - 34, 44, 22, 1.05)
+    ty = cy - len(lc) * sc * 1.05 / 2
+    for l in lc:
+        d.text((cx, ty), l, font=fc, fill=DD["ink"], anchor="ma")
+        ty += sc * 1.05
+    fl = font("uib", 25)
+    for i, (px, py, co, si) in enumerate(pts):
+        col = DD_ACCENTS[i % 3]
+        d.ellipse([px - nr - 3, py - nr + 4, px + nr + 3, py + nr + 10], fill=blend((255, 255, 255), col, 0.18))
+        d.ellipse([px - nr, py - nr, px + nr, py + nr], fill=col)
+        d.text((px, py), str(i + 1), font=font("heavy", 36), fill=(255, 255, 255), anchor="mm")
+        if co > 0.3:
+            side, lx, avail = "r", px + nr + 14, (x + w - 22) - (px + nr + 14)
+        elif co < -0.3:
+            side, lx, avail = "l", px - nr - 14, (px - nr - 14) - (x + 22)
+        else:
+            side, lx, avail = "c", px, 300
+        lines = wrap(d, spokes[i], fl, max(80, avail))
+        bh = len(lines) * 25 * 1.2
+        if side == "c":
+            ly = py - nr - 10 - bh if si < 0 else py + nr + 10
+        else:
+            ly = py - bh / 2
+        for l in lines:
+            ax = {"r": "la", "l": "ra", "c": "ma"}[side]
+            d.text((lx, ly), l, font=fl, fill=DD["ink"], anchor=ax)
+            ly += 25 * 1.2
+    if cap:
+        _dd_text(d, cap, "ui", 30, x, y + card_h + 26, w, DD["muted"], 1.35, True)
+
+
+def dd_cover(d, sl):
+    cw = W - 2 * M
+    rows = [(str(l["t"]).strip(), l.get("s", "big")) for l in sl["lines"] if str(l.get("t", "")).strip()][:6]
+    if not rows:
+        rows = [(clean(plain(sl.get("title", ""))), "big")]
+    kind = "heavy"
+    fb = _font_path(kind)[1]
+    top, bottom, gap = 128, H - 250, 16
+    gaps = gap * (len(rows) - 1)
+
+    def layout(scale):
+        items, total = [], gaps
+        for text, st_ in rows:
+            t = clean(plain(text))
+            t = t.upper() if st_ in ("big", "hero") else t
+            if st_ == "hero":
+                size = _fit_size(d, t, kind, cw * 0.88, 330, fb)
+            elif st_ == "big":
+                size = min(210, _fit_size(d, t, kind, cw * 0.92, 210, fb))
+            elif st_ == "pill":
+                size = min(104, _fit_size(d, t, kind, cw * 0.78, 120, fb))
+            else:
+                size = min(104, _fit_size(d, t, kind, cw, 120, fb))
+            size = max(28, int(size * scale))
+            sw = max(1, size // 45) if fb else 0
+            f = font(kind, size)
+            l, tt, ww, hh = _ink(d, t, f, sw)
+            bh = hh + int(size * 0.42) if st_ == "pill" else hh
+            items.append((t, st_, f, sw, l, tt, ww, hh, bh))
+            total += bh
+        return items, total
+    items, total = layout(1.0)
+    if total > bottom - top:
+        items, total = layout((bottom - top - gaps) / max(1, total - gaps))
+    y = top
+    for t, st_, f, sw, l, tt, ww, hh, bh in items:
+        if st_ == "pill":
+            pw = ww + int(f.size * 0.7)
+            d.rounded_rectangle([M, y, M + pw, y + bh], radius=int(bh * 0.24), fill=DD["dark"])
+            d.text((M + (pw - ww) / 2 - l, y + (bh - hh) / 2 - tt), t, font=f, fill=(255, 255, 255),
+                   stroke_width=sw, stroke_fill=(255, 255, 255))
+        else:
+            col = DD["blue"] if st_ == "hero" else DD["ink"]
+            d.text((M - l, y - tt), t, font=f, fill=col, stroke_width=sw, stroke_fill=col)
+        y += bh + gap
+    d.line([(M, H - 200), (W - M, H - 200)], fill=DD["ink"], width=3)
+    sub = clean(plain(sl.get("subtitle") or ""))
+    if sub:
+        fs = font("uib", 38)
+        while d.textlength(sub, font=fs) > cw - 180 and fs.size > 24:
+            fs = font("uib", fs.size - 2)
+        d.text((M, H - 172), sub, font=fs, fill=DD["ink"])
+    d.text((W - M - 52, H - 150), "swipe", font=font("uib", 34), fill=DD["blue"], anchor="rm")
+    draw_arrow(d, W - M, H - 150, DD["blue"])
+
+
+def render_dd(sl, idx, total):
+    img = _dd_bg()
+    d = ImageDraw.Draw(img)
+    dd = sl.get("dd") or {}
+    lay = sl["layout"]
+    label = f"Save this \u00b7 {total} pages" if lay == "dd_cover" else dd.get("label", "")
+    _dd_frame(d, idx, total, label)
+    if lay == "dd_cover":
+        dd_cover(d, sl)
+    elif lay == "dd_cards":
+        dd_cards(d, dd)
+    elif lay == "dd_hub":
+        dd_hub(d, dd)
+    else:
+        dd_skill(d, dd)
+    return img
+
+
+def build_deck_slides(c):
+    """Turn the model's "deck" object into Deep Dive slides (everything after the cover)."""
+    dk = c.get("deck") if isinstance(c.get("deck"), dict) else {}
+    skills = [s_ for s_ in (dk.get("skills") or []) if isinstance(s_, dict) and s_.get("name")]
+    if not skills:
+        raise ValueError("Gemini returned no skills for the deck. Click Try again.")
+    n, label = len(skills), str(dk.get("label") or "")
+    unit = str(dk.get("unit") or "SKILL")
+
+    def mk(layout, dd, title="", kicker=""):
+        dd = dict(dd)
+        dd["label"] = label
+        return normalize_slide(dict(layout=layout, title=title, kicker=kicker, dd=dd), 2)
+    out = []
+    intro = dk.get("intro")
+    if isinstance(intro, dict) and (intro.get("cards") or intro.get("title")):
+        out.append(mk("dd_cards", intro, plain(intro.get("title", "")), str(intro.get("kicker", ""))))
+    hub = dk.get("hub") if isinstance(dk.get("hub"), dict) else {}
+    spokes = [str(x) for x in (hub.get("spokes") or [])]
+    if len(spokes) != n:
+        spokes = [" ".join(str(s_["name"]).split()[:2]) for s_ in skills]
+    hub = dict(hub, spokes=spokes, center=hub.get("center") or "Core")
+    out.append(mk("dd_hub", hub, plain(hub.get("title", "")), str(hub.get("kicker", ""))))
+    for i, s_ in enumerate(skills, 1):
+        dd = dict(s_, i=i, n=n, unit=unit)
+        out.append(mk("dd_skill", dd, plain(s_.get("name", "")), f"{unit} {i} OF {n}"))
+    closing = dk.get("closing")
+    if isinstance(closing, dict) and (closing.get("cards") or closing.get("title")):
+        out.append(mk("dd_cards", closing, plain(closing.get("title", "")), str(closing.get("kicker", ""))))
+    return out
 # ===== SLIDE LOGIC END =====
 
 
@@ -2167,15 +2736,33 @@ def topic_history() -> list:
     return _load_history()
 
 
+_STOP = {"the", "a", "an", "for", "to", "of", "in", "and", "you", "your", "with", "vs", "how", "why", "what"}
+
+
+def _words(t):
+    return set(re.findall(r"[a-z0-9]+", str(t).lower())) - _STOP
+
+
+def too_similar(text, hist):
+    a = _words(text)
+    for h in hist[-40:]:
+        b = _words(h)
+        if a and b and len(a & b) / len(a | b) >= 0.5:
+            return True
+    return False
+
+
 @st.cache_data(show_spinner=False, max_entries=20)
-def plan_for(day: str, nonce: str, profile: str, theme_name: str, level: str, fmt_pick: str):
+def plan_for(day: str, nonce: str, profile: str, theme_name: str, level: str, fmt_pick: str, custom: str = ""):
     """Cached per click: 'nonce' is unique for every Generate / Different topic click, so a new click always calls
     Gemini, while reruns caused by download buttons reuse the same result."""
     theme = dict(WEEKDAY_THEMES[theme_name])
     if fmt_pick != "Auto":
         theme["fmt"] = fmt_pick
     hist = topic_history()
-    topic, content = generate_pack(profile, hist, theme_name, theme, level)
+    topic, content = generate_pack(profile, hist, theme_name, theme, level, custom)
+    if not custom.strip() and too_similar(topic.get("topic", ""), hist):  # same idea again: ask once more, new focus
+        topic, content = generate_pack(profile, hist + [topic.get("topic", "")], theme_name, theme, level, custom)
     content = finalize_content(topic, content, theme, theme["fmt"])
     hist.append(topic.get("topic", ""))
     _save_history(hist)
@@ -2235,7 +2822,9 @@ with c2:
     fmt_pick = st.radio("Format", ["Auto", "Carousel", "Reel"], horizontal=True,
                         help="Auto = the theme's default (Friday is a face reel, the rest are carousels).")
 
-current = (profile, theme_pick, level, fmt_pick)
+custom_topic = st.text_input("Your own topic (optional)", "", placeholder="Leave blank = a new topic is picked every time",
+                             help="Type e.g. 'RANK vs DENSE_RANK' to force that topic.")
+current = (profile, theme_pick, level, fmt_pick, custom_topic)
 if st.session_state.applied is None:  # nothing generated yet: wait for the button (no auto-generation)
     st.info("Nothing is generated automatically. Click the button to create today's content (uses 1 Gemini request).")
     if st.button("✨ Generate", type="primary", width="stretch"):
@@ -2252,8 +2841,8 @@ if current != st.session_state.applied:
         st.session_state.nonce = uuid.uuid4().hex
         st.rerun()
 
-p_, t_, l_, f_ = st.session_state.applied
-key = (today, st.session_state.nonce, p_, t_, l_, f_)
+p_, t_, l_, f_, cu_ = st.session_state.applied
+key = (today, st.session_state.nonce, p_, t_, l_, f_, cu_)
 
 if st.session_state.get("err_key") == key:  # failed earlier: do NOT auto-retry (saves quota)
     st.error(st.session_state.get("err_msg", "Generation failed."))
@@ -2332,6 +2921,10 @@ if missing_fonts:
     st.warning("Using the plain DejaVu fallback font. For the real look, add these free Google Fonts to a **fonts/** "
                "folder next to app.py: Anton-Regular.ttf, PlayfairDisplay-Bold.ttf, Poppins-Bold.ttf, "
                "Poppins-Regular.ttf, Kalam-Regular.ttf (handwriting), JetBrainsMono-Regular.ttf, JetBrainsMono-Bold.ttf.")
+if template_name == "Deep Dive" and any(_font_path(k_)[1] for k_ in KIND_FALLBACK):
+    st.info("For the exact reference look add Inter-Regular.ttf, Inter-SemiBold.ttf, Inter-Black.ttf, "
+            "InstrumentSerif-Regular.ttf and InstrumentSerif-Italic.ttf (free on Google Fonts) to the fonts/ folder. "
+            "Until then Poppins / Playfair are used instead.")
 if not emoji_available():
     st.info("Card icons need a colour emoji font. Streamlit Cloud: add a file named packages.txt containing "
             "fonts-noto-color-emoji to your repo. Mac: works automatically. Elsewhere: put NotoColorEmoji.ttf in fonts/. "

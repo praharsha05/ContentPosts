@@ -206,10 +206,10 @@ def greeting_banner():
         msg, icons = "Good Evening Indu !", "🌅 🧡 🍃 ✨ ☕ 🌇"
         bg, fg = "linear-gradient(90deg,#fdba74,#f9a8d4,#c4b5fd)", "#4a044e"
     else:
-        msg, icons = "Good Night Indu, Sweet Dreams !", "🌙 ⭐ 🧸 🕯️ ☕ 🛏️ 😴"
+        msg, icons = "Good Night to my Brightest star Indu, Sweet Dreams !", "🌙 ⭐ 🧸 🕯️ ☕ 🛏️ 😴"
         bg, fg = "linear-gradient(90deg,#1e1b4b,#312e81,#1e1b4b)", "#e0e7ff"
 
-    item = f"{icons} &nbsp; <b>{msg}</b> &nbsp; {icons} &nbsp;&nbsp;&nbsp;&nbsp;"
+    item = f"{icons} &nbsp; <b>{msg}</b> ;&nbsp;&nbsp;&nbsp;"
     track = item * 3
     # keep the HTML flush-left, otherwise Markdown treats indented lines as a code block
     html = f"""<style>

@@ -206,7 +206,7 @@ def greeting_banner():
         msg, icons = "Good Evening Indu !", "🌅 🧡 🍃 ✨ ☕ 🌇"
         bg, fg = "linear-gradient(90deg,#fdba74,#f9a8d4,#c4b5fd)", "#4a044e"
     else:
-        msg, icons = "Good Night to my Brightest star Indu, Sweet Dreams !", "🌙 ⭐ 🧸 🕯️ ☕ 🛏️ 😴"
+        msg, icons = "Good Night to my Brightest star Indu & Sweet Dreams !", "🌙 ⭐ 🧸 🕯️ ☕ 🛏️ 😴"
         bg, fg = "linear-gradient(90deg,#1e1b4b,#312e81,#1e1b4b)", "#e0e7ff"
 
     item = f"{icons} &nbsp; <b>{msg}</b> &nbsp;&nbsp;&nbsp;"
@@ -424,12 +424,22 @@ can learn and mention in an interview. Fields (limits in brackets):
                                   "code": max 6 lines, each max 32 characters, real line breaks,
                                   "result": optional output, max 4 lines, each max 30 characters,
                                   "note": optional, max 12 words}],
+             "visual": a diagram object from the DIAGRAM SPEC below (REQUIRED for every skill; venn with the right "join" for
+                       joins and set operations, flow for steps/order, bar/line/hist/pie for stats, er for keys; its caption is ignored),
+             "tables": [1 or 2 x sample INPUT tables {"title": table name, "columns": max 3, "rows": max 4 rows,
+                        cells max 7 characters, "highlight": [row numbers that appear in the output]}],
+             "query": {"label": 2-4 words CAPS, "code": max 5 lines, each max 28 characters, "note": optional max 10 words},
+             "output": {"columns": max 3, "rows": max 4 rows, cells max 7 characters} = EXACTLY what the query returns on the tables,
              "learn": [3 x max 7 words], "mistake": max 14 words,
              "interview": first-person line to say in an interview, max 20 words,
              "today": one action to do today, max 18 words, "tool": max 8 words}],
  "closing": {"kicker": e.g. "YOUR 14-DAY PLAN", "title": max 8 words (*asterisks* allowed),
              "cards": [3 x {"title": max 4 words (e.g. "Days 1-5"), "text": max 18 words}],
              "shift_tag": "NEXT STEP", "shift": max 20 words}
+DATA MODE (REQUIRED for every SQL, Excel, DAX, Python or pandas skill): give visual + tables + query + output and
+leave "panels" out. The tables are tiny everyday data (orders, customers, student marks, cricket scores), the query must run
+on exactly those tables, and the output table must be exactly its result (use NULL for missing values).
+PANEL MODE (only for non-code concepts such as prompting or communication): give "panels" and leave tables/query/output out.
 PANELS: the first two panels are shown side by side (usually weak/before, then good/after); a third panel is full width
 (usually the output). Code and results must be correct and runnable on tiny everyday sample data. No invented statistics.
 COVER OVERRIDE (replaces the COVER RULES above for this deck): cover.lines = 4 to 6 lines, max 12 words in total.
@@ -499,8 +509,7 @@ def build_content_prompt(profile, theme, level, fmt):
     key = "reel" if fmt == "Reel" else theme["ctype"]
     fields = CONTENT_FIELDS.get(key, '"slides": [' + SLIDE_SCHEMA + '],')
     struct = STRUCT[key] + ("\n\n" + SLIDE_RULES if key in ("versus", "ai", "plan") else "")
-    if key != "deck":
-        struct += "\n\n" + DIAGRAM_SPEC
+    struct += "\n\n" + DIAGRAM_SPEC
     user = """
 CREATOR PROFILE:
 __PROFILE__
@@ -2324,7 +2333,176 @@ def _dd_panel(d, p, x, y, w, s, draw):
     return cy - y + pad * 0.5
 
 
-def _dd_skill_pass(d, dd, x, y, w, s, draw):
+def _dd_table(d, t, x, y, w, s, draw, with_title=True):
+    """Compact sample-data table: header row, up to 5 rows, highlighted rows in green, NULL in grey."""
+    cols = [clean(plain(c_)) for c_ in (t.get("columns") or [])][:4]
+    if not cols:
+        return 0
+    rows = [[("NULL" if v is None else clean(plain(v))) for v in r][:len(cols)]
+            for r in (t.get("rows") or []) if isinstance(r, (list, tuple))][:5]
+    hl = {int(i) for i in (t.get("highlight") or []) if str(i).lstrip("-").isdigit()}
+    title = clean(plain(t.get("title", ""))) if with_title else ""
+    fs, rh = max(11, int(19 * s)), int(34 * s)
+    f, fb = font("ui", fs), font("uib", fs)
+    ty = y
+    if title:
+        if draw:
+            d.text((x, ty), title, font=font("monob", max(11, int(18 * s))), fill=DD["ink"])
+        ty += int(28 * s)
+    cw_ = w / len(cols)
+    if draw:
+        d.rounded_rectangle([x, ty, x + w, ty + rh * (len(rows) + 1)], radius=8, fill=(255, 255, 255),
+                            outline=(214, 216, 228), width=2)
+        d.rounded_rectangle([x, ty, x + w, ty + rh], radius=8, fill=(224, 230, 255))
+        for ri, r in enumerate(rows):
+            ry = ty + rh * (ri + 1)
+            if ri in hl:
+                d.rectangle([x + 2, ry, x + w - 2, ry + rh], fill=(222, 244, 232))
+            elif ri % 2 == 1:
+                d.rectangle([x + 2, ry, x + w - 2, ry + rh], fill=(248, 248, 251))
+        for ci in range(len(cols)):
+            for ri in range(len(rows) + 1):
+                v = cols[ci] if ri == 0 else (rows[ri - 1][ci] if ci < len(rows[ri - 1]) else "")
+                fnt = fb if ri == 0 else f
+                while d.textlength(v, font=fnt) > cw_ - 14 and len(v) > 2:
+                    v = v[:-2].rstrip() + "\u2026"
+                col = DD["ink"] if ri == 0 else (DD["muted"] if v == "NULL" else DD["ink"])
+                d.text((x + ci * cw_ + 9, ty + ri * rh + (rh - fs) / 2 - 2), v, font=fnt, fill=col)
+    return (ty - y) + rh * (len(rows) + 1)
+
+
+def _dd_venn(img, d, spec, x, y, w, h):
+    join = str(spec.get("join", "inner")).lower()
+    left = clean(plain(spec.get("left") or "A"))[:14]
+    right = clean(plain(spec.get("right") or "B"))[:14]
+    r = max(40, int(min(w * 0.27, (h - 112) / 2)))
+    off = int(r * 0.62)
+    cx, cy = int(x + w // 2), int(y + 12 + 30 + r)
+    ca, cb = (cx - off, cy), (cx + off, cy)
+
+    def circ(c):
+        m = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(m).ellipse([c[0] - r, c[1] - r, c[0] + r, c[1] + r], fill=255)
+        return m
+    A, B = circ(ca), circ(cb)
+    regions = {"inner": ImageChops.multiply(A, B), "left": A, "right": B, "full": ImageChops.lighter(A, B),
+               "left_anti": ImageChops.subtract(A, B), "right_anti": ImageChops.subtract(B, A)}
+    regions.update({"intersect": regions["inner"], "union": regions["full"], "except": regions["left_anti"]})
+    img.paste(Image.new("RGB", (W, H), (226, 229, 242)), (0, 0), ImageChops.lighter(A, B))
+    img.paste(Image.new("RGB", (W, H), DD["blue"]), (0, 0), regions.get(join, regions["inner"]))
+    for c_ in (ca, cb):
+        d.ellipse([c_[0] - r, c_[1] - r, c_[0] + r, c_[1] + r], outline=DD["ink"], width=4)
+    fn = font("uib", 21)
+    d.text((ca[0] - r * 0.5, y + 12), left, font=fn, fill=DD["ink"], anchor="ma")
+    d.text((cb[0] + r * 0.5, y + 12), right, font=fn, fill=DD["ink"], anchor="ma")
+    label = JOIN_SQL.get(join, "INNER JOIN")
+    fm = font("monob", 22)
+    while d.textlength(label, font=fm) > w - 44 and fm.size > 12:
+        fm = font("monob", fm.size - 1)
+    tw = d.textlength(label, font=fm)
+    ty = cy + r + 14
+    d.rounded_rectangle([cx - tw / 2 - 14, ty, cx + tw / 2 + 14, ty + fm.size + 18], radius=10, fill=DD["dark"])
+    d.text((cx, ty + 9), label, font=fm, fill=(240, 240, 245), anchor="ma")
+
+
+def _dd_flow(d, spec, x, y, w, h):
+    steps = [s_ for s_ in (spec.get("steps") or []) if isinstance(s_, dict) and s_.get("label")][:5]
+    n = len(steps)
+    if n < 1:
+        return
+    gap = 10
+    bh = min(56, (h - 24 - gap * (n - 1)) / n)
+    y0 = y + 12 + max(0, (h - 24 - (bh * n + gap * (n - 1))) / 2)
+    for i, st_ in enumerate(steps):
+        by = y0 + i * (bh + gap)
+        d.rounded_rectangle([x + 12, by, x + w - 12, by + bh], radius=12, fill=(244, 245, 251))
+        bd = int(bh * 0.66)
+        d.ellipse([x + 20, by + (bh - bd) / 2, x + 20 + bd, by + (bh + bd) / 2], fill=DD_ACCENTS[i % 3])
+        d.text((x + 20 + bd / 2, by + bh / 2), str(i + 1), font=font("heavy", int(bd * 0.55)), fill=(255, 255, 255), anchor="mm")
+        sub_ = clean(plain(st_.get("sub", "")))
+        tx, tw = x + 20 + bd + 12, w - 24 - bd - 32
+        fl, ll, ls = fit_text(d, clean(plain(st_["label"])), "uib", tw, bh * (0.5 if (sub_ and bh >= 50) else 0.8), 24, 14, 1.05)
+        show_sub = bool(sub_) and bh >= 50
+        blk = ls * 1.05 + (16 * 1.2 if show_sub else 0)
+        ty = by + (bh - blk) / 2
+        d.text((tx, ty), ll[0], font=fl, fill=DD["ink"])
+        if show_sub:
+            fs_, sl_, ss = fit_text(d, sub_, "ui", tw, 20, 16, 12, 1.1)
+            d.text((tx, ty + ls * 1.05), sl_[0], font=fs_, fill=DD["muted"])
+
+
+def _dd_visual(img, d, spec, x, y, w, h):
+    t = str(spec.get("type", "")).lower()
+    if t == "venn":
+        _dd_venn(img, d, spec, x, y, w, h)
+    elif t == "flow":
+        _dd_flow(d, spec, x, y, w, h)
+    else:
+        render_diagram(img, d, dict(spec, caption=""), TEMPLATES["Deep Dive"], x + 14, y + 14, w - 28, h - 28)
+
+
+def _dd_output(d, out, x, y, w, s, draw):
+    pad = int(20 * s)
+    _, chh = _dd_chip(d, "Output", x + pad, y + pad, 15 * s, "green", draw)
+    cy = y + pad + chh + 12 * s
+    if isinstance(out, dict):
+        cy += _dd_table(d, out, x + pad, cy, w - 2 * pad, s, draw, with_title=False)
+    else:
+        return _dd_panel(d, {"label": "Output", "tone": "green", "code": str(out)}, x, y, w, s, draw)
+    return cy - y + pad * 0.7
+
+
+def _dd_data_rows(img, d, dd, x, y, w, s, draw, gap):
+    """Visual + sample tables, then the query next to its real output table."""
+    y0 = y
+    vis = dd.get("visual") if diagram_ok(dd.get("visual")) else None
+    tabs = [t for t in (dd.get("tables") or []) if isinstance(t, dict) and t.get("columns")][:2]
+    if vis or tabs:
+        rowh, gx = int(272 * s), 14
+        vw = int(w * 0.40) if (vis and tabs) else (w if vis else 0)
+        tw = (w - vw - gx) if (vis and tabs) else (w if tabs else 0)
+        if draw:
+            if vis:
+                _dd_card(d, x, y, vw, rowh)
+                _dd_visual(img, d, vis, x, y, vw, rowh)
+            if tabs:
+                tx0 = x + vw + (gx if vis else 0)
+                _dd_card(d, tx0, y, tw, rowh)
+                pad, k = int(16 * s), len(tabs)
+                each = (tw - 2 * pad - (k - 1) * 14) / k
+                for j, t in enumerate(tabs):
+                    _dd_table(d, t, tx0 + pad + j * (each + 14), y + pad, each, s, True)
+        y += rowh + gap
+    q = dd.get("query") if isinstance(dd.get("query"), dict) else None
+    out = dd.get("output")
+    if q or out:
+        qw = int(w * 0.52) if (q and out) else w
+        ow = (w - qw - 14) if (q and out) else w
+        qp = dict(label=(q or {}).get("label") or "Query", tone="info", code=(q or {}).get("code", ""),
+                  note=(q or {}).get("note", "")) if q else None
+        hs = []
+        if qp:
+            hs.append(_dd_panel(d, qp, 0, 0, qw, s, False))
+        if out:
+            hs.append(_dd_output(d, out, 0, 0, ow, s, False))
+        hr = max(hs)
+        if draw:
+            ox = x
+            if qp:
+                _dd_card(d, x, y, qw, hr)
+                _dd_panel(d, qp, x, y, qw, s, True)
+                ox = x + qw + 14
+            if out:
+                _dd_card(d, ox, y, ow, hr)
+                _dd_output(d, out, ox, y, ow, s, True)
+        y += hr + gap
+    return y - y0
+
+
+def _dd_skill_pass(img, d, dd, x, y, w, s, draw):
+    data_mode = bool(dd.get("visual") or dd.get("tables") or dd.get("query"))
+    if data_mode:
+        s = s * 0.9  # denser layout: visual + tables + query + output
     y0, gap = y, 16 * s
     i, n = int(dd.get("i", 1)), int(dd.get("n", 1))
     acc = DD_ACCENTS[(i - 1) % 3]
@@ -2356,8 +2534,11 @@ def _dd_skill_pass(d, dd, x, y, w, s, draw):
             _dd_label(d, dd.get("why_label") or "Why it matters", x + pad, cy, lab, DD["muted"])
             _dd_text(d, dd.get("why", ""), "ui", 28 * s, x + pad, cy + lab * 1.4 + 6, iw, DD["ink"], 1.28, True)
     y += hh + gap
-    # tested example panels
+    # tested example: visual + sample tables + query + output table (data mode), or text panels
+    if data_mode:
+        y += _dd_data_rows(img, d, dd, x, y, w, s, draw, gap)
     panels = [p for p in (dd.get("panels") or []) if isinstance(p, dict)][:3]
+    panels = [] if data_mode else panels
     rows = [panels[:2]] + [[p] for p in panels[2:]] if len(panels) >= 2 else ([panels] if panels else [])
     for row in rows:
         k = len(row)
@@ -2418,10 +2599,10 @@ def _dd_skill_pass(d, dd, x, y, w, s, draw):
     return y - y0
 
 
-def dd_skill(d, dd):
+def dd_skill(img, d, dd):
     x, w, y = M, W - 2 * M, 118
-    s = _dd_fit(lambda sc, dr: _dd_skill_pass(d, dd, x, y, w, sc, dr), H - 100 - y)
-    _dd_skill_pass(d, dd, x, y, w, s, True)
+    s = _dd_fit(lambda sc, dr: _dd_skill_pass(img, d, dd, x, y, w, sc, dr), H - 100 - y)
+    _dd_skill_pass(img, d, dd, x, y, w, s, True)
 
 
 def dd_hub(d, dd):
@@ -2547,7 +2728,7 @@ def render_dd(sl, idx, total):
     elif lay == "dd_hub":
         dd_hub(d, dd)
     else:
-        dd_skill(d, dd)
+        dd_skill(img, d, dd)
     return img
 
 
